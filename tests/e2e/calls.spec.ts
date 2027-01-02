@@ -1,4 +1,3 @@
-import type { Locator, Page } from "@playwright/test";
 import {
   cancelAlert,
   confirmAlert,
@@ -11,6 +10,7 @@ import {
   signUp,
 } from "./support/app.ts";
 import { expectFloatingBars, expectStrips } from "./support/bars.ts";
+import { allowAbruptLeave, expectLive, FAKE_DEVICES, MEDIA, screenOf, tileOf } from "./support/calls.ts";
 import {
   addToChannel,
   conversationLink,
@@ -27,48 +27,18 @@ import {
 import { answerMedia, deliver, desktopOf, inDesktopApp } from "./support/desktop.ts";
 import { usedDevices, watchDevices } from "./support/devices.ts";
 import { expect, test } from "./support/fixtures.ts";
-import type { PageGuard } from "./support/guard.ts";
 import { fakeBrowser } from "./support/notifications.ts";
 import { expectNotice, pauseFor, resume } from "./support/quiet.ts";
 import { newPerson } from "./support/sign-in.ts";
 import { unique } from "./support/unique.ts";
 
-// The calls need the media server of the installation (docs/specification.md 3.29, 5.15). Chromium hands out its fake
-// microphone, camera and screen without asking.
-test.use({
-  launchOptions: {
-    args: [
-      "--use-fake-ui-for-media-stream",
-      "--use-fake-device-for-media-stream",
-      "--auto-select-desktop-capture-source=Entire screen",
-      "--autoplay-policy=no-user-gesture-required",
-    ],
-  },
-});
+// The calls need the media server of the installation (docs/specification.md 3.29, 5.15).
+test.use({ launchOptions: FAKE_DEVICES });
 
 const CONVERSATION_PATH = /^\/api\/v1\/spaces\/[^/]+\/conversations\/[^/]+$/;
 const CALLS_PATH = /\/api\/v1\/spaces\/[^/]+\/conversations\/[^/]+\/calls$/;
 const READ_STATE_PATH = /^\/api\/v1\/spaces\/[^/]+\/conversations\/[^/]+\/read-state$/;
 const MESSAGES_PATH = /^\/api\/v1\/spaces\/[^/]+\/conversations\/[^/]+\/messages$/;
-// The media server needs a moment for the connection; on a busy machine more than the default of five seconds.
-const MEDIA = { timeout: 30_000 };
-
-function tileOf(page: Page, memberId: string): Locator {
-  return page.locator(`[data-testid="call-tile"][data-member-id="${memberId}"]`);
-}
-
-async function expectLive(page: Page): Promise<void> {
-  await expect(page.getByTestId("call-stage")).toHaveAttribute("data-status", "live", MEDIA);
-}
-
-/** Whoever goes while the other side still sends or receives: livekit-client logs what it can no longer deliver. */
-function allowAbruptLeave(guard: PageGuard): void {
-  // A track still on its way reaches the other person after its sender is out; livekit-client drops it.
-  guard.allowConsole(/^Tried to add a track for a participant, that's not present\./);
-  // The media server closes the data channels before the client has handled the leave.
-  guard.allowConsole(/^DataChannel error on \w+: User-Initiated Abort/);
-  guard.allowConsole(/^publisher data channel '\w+' closed unexpectedly/);
-}
 
 test("two people talk in a channel, one shares the screen, and the call ends with the last one", async ({
   page,
@@ -111,13 +81,17 @@ test("two people talk in a channel, one shares the screen, and the call ends wit
   await expect(page.getByTestId("call-devices-content")).toBeVisible();
   await page.keyboard.press("Escape");
 
-  // Anna shares her screen. Only one person shares at a time.
+  // Anna shares her screen, then Ben his. Each sees the other's large and their own small.
   await page.getByTestId("call-screen").click();
-  await expect(bensPage.getByTestId("call-screen-share")).toBeVisible(MEDIA);
+  await expect(screenOf(bensPage, annasId)).toHaveAttribute("data-size", "large", MEDIA);
   await bensPage.getByTestId("call-screen").click();
-  await expect(bensPage.getByTestId("toast-call-screen_taken")).toBeVisible();
+  await expect(screenOf(page, bensId)).toHaveAttribute("data-size", "large", MEDIA);
+  await expect(screenOf(page, annasId)).toHaveAttribute("data-size", "small");
+  await expect(screenOf(bensPage, bensId)).toHaveAttribute("data-size", "small");
+  await bensPage.getByTestId("call-screen").click();
   await page.getByTestId("call-screen").click();
   await expect(bensPage.getByTestId("call-screen-share")).toHaveCount(0, MEDIA);
+  await expect(page.getByTestId("call-screen-share")).toHaveCount(0, MEDIA);
 
   // Elsewhere in the app the call goes along as a dock; the shortcut switches the microphone there too.
   await openView(bensPage, "members");

@@ -1,8 +1,10 @@
 import { expect, type Locator, type Page } from "@playwright/test";
 import {
+  addToChannel,
   type Conversation,
   call,
   channelRow,
+  createChannel,
   expectConversation,
   history,
   openChannelInfo,
@@ -18,6 +20,7 @@ import { addFavorite } from "../support/sidebar.ts";
 import { openStatusForm, statusIn, statusOffer } from "../support/status.ts";
 import { askForAccess } from "./application.ts";
 import { PEOPLE } from "./content.ts";
+import { colorsPicture, websitePicture } from "./drawings.ts";
 import { picture, type Stage } from "./shot.ts";
 
 // One picture per entry; its name is the file the pages of apps/docs show. Pictures only read or open what the setup
@@ -460,6 +463,50 @@ picture("messages/call", async (stage) => {
   await others[1]?.getByTestId("call-microphone").click();
   await page.waitForTimeout(1500);
   return undefined;
+});
+
+/** Shows a picture as the screen of the person of the page. */
+async function shareDrawn(page: Page, drawn: Buffer): Promise<void> {
+  await page.evaluate(async (source) => {
+    const image = new Image();
+    image.src = `data:image/png;base64,${source}`;
+    await image.decode();
+    const canvas = document.createElement("canvas");
+    canvas.width = image.naturalWidth;
+    canvas.height = image.naturalHeight;
+    const paint = () => canvas.getContext("2d")?.drawImage(image, 0, 0);
+    setInterval(paint, 100);
+    navigator.mediaDevices.getDisplayMedia = async () => canvas.captureStream(10);
+  }, drawn.toString("base64"));
+  await page.getByTestId("call-screen").click();
+}
+
+picture("messages/call-screens", async (stage) => {
+  const [page, ben, clara] = await Promise.all([stage.as("deniz"), stage.as("ben"), stage.as("clara")]);
+  const browser = page.context().browser();
+  if (browser === null) {
+    throw new Error("the pages belong to no browser");
+  }
+  const drawn = await Promise.all([websitePicture(browser, stage.content), colorsPicture(browser)]);
+  // A channel of their own: the call stands in no history and no sidebar of another picture.
+  await openView(clara, stage, "channels", "channels");
+  const { space, members } = stage.demo;
+  const channel = await createChannel(clara, space, `call-${Date.now()}`, { private: true });
+  await Promise.all([members.ben, members.deniz].map((member) => addToChannel(clara, channel, member)));
+  const live = { timeout: 30_000 };
+  for (const [index, person] of [clara, ben, page].entries()) {
+    await openChannel(person, stage, channel);
+    await person.getByTestId(index === 0 ? "call-start" : "call-join").click();
+    await expect(person.getByTestId("call-stage")).toHaveAttribute("data-status", "live", live);
+  }
+  const screens = page.getByTestId("call-screen-share");
+  for (const [index, person] of [clara, ben].entries()) {
+    await shareDrawn(person, drawn[index] as Buffer);
+    await expect(screens).toHaveCount(index + 1, live);
+  }
+  // The first picture of a screen arrives small, and sharp a moment later.
+  await page.waitForTimeout(6000);
+  return { page, parts: [page.getByTestId("call-stage")], padding: 0 };
 });
 
 // Channels and direct messages

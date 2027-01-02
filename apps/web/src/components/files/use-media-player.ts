@@ -1,25 +1,10 @@
 import { type RefObject, type SyntheticEvent, useEffect, useRef, useState } from "react";
+import { enterFullscreen, isInFullscreen, showsFullscreen } from "@/lib/fullscreen";
 import { nextRate, shownDuration } from "@/lib/media";
 import { claimPlayback, releasePlayback, usePlaybackStore } from "@/lib/playback";
 
-// Safari on an iPhone shows only a video of its own in full screen, through this call.
-interface PhoneVideo extends HTMLVideoElement {
-  webkitEnterFullscreen: () => void;
-  webkitDisplayingFullscreen: boolean;
-}
-
 // How long a new address lasts at least.
 const RENEW_MS = 60_000;
-
-const showsFullscreen = document.fullscreenEnabled === true || "webkitEnterFullscreen" in HTMLVideoElement.prototype;
-
-function isPhoneVideo(element: HTMLMediaElement): element is PhoneVideo {
-  return "webkitEnterFullscreen" in element;
-}
-
-function isInFullscreen(element: HTMLMediaElement): boolean {
-  return document.fullscreenElement === element || (isPhoneVideo(element) && element.webkitDisplayingFullscreen);
-}
 
 interface MediaPlayer {
   elementRef: RefObject<(HTMLAudioElement & HTMLVideoElement) | null>;
@@ -218,13 +203,8 @@ export function useMediaPlayer(
     fullscreen: showsFullscreen
       ? () => {
           const element = elementRef.current;
-          if (element === null) {
-            return;
-          }
-          if (document.fullscreenEnabled === true) {
-            void element.requestFullscreen().catch(() => {});
-          } else if (isPhoneVideo(element)) {
-            element.webkitEnterFullscreen();
+          if (element !== null) {
+            enterFullscreen(element);
           }
         }
       : null,

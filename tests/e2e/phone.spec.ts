@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { Locator, Page } from "@playwright/test";
+import { expectAccessible } from "./support/accessibility.ts";
 import {
   addMember,
   answerName,
@@ -15,6 +16,7 @@ import {
   signUp,
   submitSpace,
 } from "./support/app.ts";
+import { callOf, expectLive, fakePicker, MEDIA, screenOf, silentMicrophone } from "./support/calls.ts";
 import {
   call,
   createChannel,
@@ -27,6 +29,7 @@ import {
   postMessages,
   postReply,
   readState,
+  spaceWithTwo,
   untilFound,
 } from "./support/chat.ts";
 import { chooseComposer, expectField, fieldText, projectComposer } from "./support/composer.ts";
@@ -1789,4 +1792,49 @@ test("on a phone, links scroll in their row and the files open from the conversa
   await expect(page.getByTestId("files")).toHaveCount(0);
   await expectConversation(page, mainName);
   await expect(messageAt(page, 1)).toHaveAttribute("data-anchor", "true");
+});
+
+test("on a phone, one of two shared screens is large, and a tap swaps them", async ({ page, newSession, browserName }) => {
+  test.skip(browserName === "webkit", "livekit-client sends nothing in Playwright's WebKit, not even a microphone");
+  test.slow();
+  const atComputer = async () => {
+    const own = await newSession();
+    await own.setViewportSize({ width: 1280, height: 900 });
+    return own;
+  };
+  const annasPage = await atComputer();
+  const [{ space, main, bensPage }] = await Promise.all([
+    spaceWithTwo(annasPage, atComputer),
+    signUpOnPhone(page, newPerson()),
+  ]);
+  await openView(annasPage, "invitations");
+  await page.goto(await createInvitationLink(annasPage));
+  await page.getByTestId("invitation-accept").tap();
+  await expectConversation(page, main.name);
+  await fakePicker(annasPage, "Anna");
+  await fakePicker(bensPage, "Ben");
+  await Promise.all([page, annasPage, bensPage].map(silentMicrophone));
+  await Promise.all([annasPage.goto(`/s/${space.slug}/c/${main.id}`), bensPage.reload(), page.reload()]);
+  const [annasId, bensId] = await Promise.all([ownMemberId(annasPage, space), ownMemberId(bensPage, space)]);
+  await callOf(annasPage, bensPage);
+  await page.getByTestId("call-join").tap();
+  await expectLive(page);
+  await annasPage.getByTestId("call-screen").click();
+  await expect(screenOf(page, annasId)).toBeVisible(MEDIA);
+  await bensPage.getByTestId("call-screen").click();
+  await expect(screenOf(page, bensId)).toHaveAttribute("data-size", "small", MEDIA);
+  await expect(screenOf(page, annasId)).toHaveAttribute("data-size", "large");
+  await expectAccessible(page, '[data-testid="call-stage"]');
+
+  const size = (memberId: string) => screenOf(page, memberId).getByTestId("call-screen-size");
+  await size(bensId).tap();
+  await expect(screenOf(page, bensId)).toHaveAttribute("data-size", "large");
+  await expect(screenOf(page, annasId)).toHaveAttribute("data-size", "small");
+  await size(bensId).tap();
+  await expect(screenOf(page, annasId)).toHaveAttribute("data-size", "large");
+  // The buttons take a finger, also on the small screen.
+  const button = await screenOf(page, bensId).getByTestId("call-screen-fullscreen").boundingBox();
+  expect(Math.min(button?.width ?? 0, button?.height ?? 0)).toBeGreaterThanOrEqual(44);
+  // The phone shows no screen of its own, and the call fits the window.
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });

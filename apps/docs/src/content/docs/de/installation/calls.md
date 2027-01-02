@@ -64,7 +64,7 @@ Mit einem anderen Ingress-Controller als Traefik setze `calls.turn.route: none`.
 
 - `calls.maxParticipants` legt fest, wie viele Personen an einem Anruf teilnehmen, standardmäßig 50.
 - Ein Pod trägt alle Anrufe. Wird er aktualisiert, enden die laufenden Anrufe; die Leute treten wieder bei.
-- Die Bandbreite zählt mehr als die CPU. Ein Anruf mit 50 Personen und 10 Kameras schickte etwa 125 Mbit/s aus dem Medienserver und brauchte weniger als einen halben CPU-Kern.
+- Die Bandbreite zählt mehr als die CPU. Ein Anruf mit 50 Personen und 10 Kameras schickte etwa 125 Mbit/s aus dem Medienserver und brauchte weniger als einen halben CPU-Kern. Zwei geteilte Bildschirme in einem Anruf mit 50 Personen schickten etwa 235 Mbit/s, also 5 Mbit/s je Person, und brauchten ein Fünftel eines Kerns. Wer ein kleines Fenster hat, bekommt kleinere Bilder und braucht weniger; ein hochauflösendes Display braucht zwei- bis dreimal so viel wie ein gewöhnliches.
 
 ## Ein eigener Medienserver
 

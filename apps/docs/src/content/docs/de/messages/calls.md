@@ -20,9 +20,24 @@ Du kommst mit eingeschaltetem Mikrofon und ausgeschalteter Kamera dazu. In einer
 | --- | --- |
 | **Mikrofon ausschalten** | Schaltet dich stumm. <kbd>Mod</kbd>+<kbd>Umschalt</kbd>+<kbd>Leertaste</kbd> tut dasselbe von überall in Nacho. |
 | **Kamera einschalten** | Zeigt deine Kamera. |
-| **Bildschirm teilen** | Zeigt ein Fenster, einen Tab oder den ganzen Bildschirm. Immer nur eine Person. |
+| **Bildschirm teilen** | Zeigt ein Fenster, einen Tab oder den ganzen Bildschirm. Zwei Personen gleichzeitig. |
 | **Geräte wählen** | Wählt Mikrofon, Kamera und, wo der Browser es erlaubt, den Lautsprecher. |
 | **Anruf verlassen** | Beendet den Anruf für dich. |
+
+### Geteilte Bildschirme ansehen
+
+Zwei Personen können ihren Bildschirm gleichzeitig teilen. Beide stehen nebeneinander, jeder mit dem Namen der Person. Wo wenig Platz ist, etwa auf dem Handy, ist einer groß und der andere klein.
+
+![Zwei geteilte Bildschirme nebeneinander in einem Anruf, darunter die Personen in einer Reihe](../../../../assets/screenshots/de/messages/call-screens.webp)
+
+- Klick auf einen Bildschirm, um ihn zu vergrößern, und noch einmal, um zurückzugehen. Wo einer groß und der andere klein ist, tauschst du sie mit einem Tippen.
+- Der Knopf in der Ecke zeigt einen Bildschirm im Vollbild.
+- Ein Bildschirm mit Ton hat einen Knopf, der ihn stumm schaltet, nur für dich.
+- Dein eigener Bildschirm ist nur ein kleines Bild. Klick darauf, um zu sehen, was die anderen sehen.
+
+Teilen schon zwei Personen, warte, bis eine von ihnen aufhört. Fangen mehrere im selben Moment an und sind es dann mehr als zwei, nimmt Nacho die gerade begonnenen Bildschirme zurück und sagt das den Personen: Sie können es noch einmal versuchen.
+
+### Nebenbei etwas anderes tun
 
 Du kannst in anderen Unterhaltungen lesen und schreiben, während der Anruf weiterläuft. Eine Leiste über dem Inhalt führt zurück. Schließt du den Tab, in der Desktop-App das Fenster, oder meldest dich ab, verlässt du den Anruf.
 
@@ -32,10 +47,12 @@ Für alle endet der Anruf, wenn die letzte Person gegangen ist. Im Verlauf steht
 
 - Kein Ton: Wähle **Ton einschalten**, wenn der Knopf da ist; manche Browser warten auf einen Klick.
 - Mikrofon oder Kamera fehlt: Erlaube beides für die Adresse von Nacho in den Einstellungen des Browsers und wähle dann das richtige Gerät unter **Geräte wählen**. In der Desktop-App erlaubst du beides Nacho in den Datenschutzeinstellungen des Systems.
+- Der Ton eines geteilten Bildschirms fehlt: Nur manche Browser können den Ton des ganzen Computers ohne die Stimmen des Anrufs teilen. In den anderen teilst du einen Tab und schaltest seinen Ton ein, wenn der Browser fragt, was du teilen willst.
 - Kein Hörer in der Kopfzeile: Deine Installation bietet keine Anrufe an, du benutzt die Desktop-App unter Windows oder Linux oder unter macOS eine [alte Version](../start/apps.md#updates) davon, der Channel ist archiviert oder [mit einem anderen Space geteilt](../channels/shared-channels.md), dort dürfen [nur bestimmte Personen schreiben](../channels/manage.md#nur-bestimmte-personen-schreiben-lassen) und noch niemand hat einen Anruf gestartet, oder es ist dein [Chat mit dir selbst](../channels/direct-messages.md#dein-chat-mit-dir-selbst).
 
 ## Grenzen
 
 - Ein Anruf je Unterhaltung zur selben Zeit.
 - Bis zu 50 Personen in einem Anruf; eine Installation kann einen anderen Wert festlegen.
+- Zwei geteilte Bildschirme gleichzeitig in einem Anruf.
 - Die Desktop-App bietet Anrufe unter macOS, ohne dass du deinen Bildschirm teilen kannst. Unter Windows und Linux nimmst du den Browser.

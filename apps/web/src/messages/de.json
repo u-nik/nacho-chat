@@ -1530,6 +1530,12 @@
     "you": "{name} (du)",
     "muted": "Mikrofon aus",
     "sharing": "{name} teilt den Bildschirm",
+    "sharingSelf": "Du teilst deinen Bildschirm",
+    "enlarge": "Bildschirm von {name} vergrößern",
+    "shrink": "Bildschirm von {name} verkleinern",
+    "fullscreen": "Bildschirm von {name} im Vollbild zeigen",
+    "screenSoundOn": "Ton vom Bildschirm von {name} ausschalten",
+    "screenSoundMuted": "Ton vom Bildschirm von {name} einschalten",
     "region": "Anruf in {name}",
     "ringing": "Anruf mit {name}",
     "ringingText": "Jemand ruft dich an.",
@@ -1547,7 +1553,8 @@
       "microphone": "Das Mikrofon lässt sich nicht einschalten. Erlaube es Nacho in den Datenschutzeinstellungen des Systems.",
       "camera": "Die Kamera lässt sich nicht einschalten. Erlaube sie Nacho in den Datenschutzeinstellungen des Systems."
     },
-    "screenTaken": "{name} teilt gerade den Bildschirm. Es teilt immer nur eine Person.",
+    "screenTaken": "{names} teilen gerade den Bildschirm. Es teilen höchstens zwei Personen gleichzeitig: Warte, bis jemand aufhört.",
+    "screenTakenBack": "Dein Bildschirm wird nicht mehr geteilt: Es teilen höchstens zwei Personen gleichzeitig, und es war einer zu viel. Du kannst es noch einmal versuchen.",
     "end": {
       "removed": "Du bist nicht mehr in diesem Anruf: Die Konversation gehört dir nicht mehr, oder du bist abgemeldet.",
       "ended": "Der Anruf ist beendet.",

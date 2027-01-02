@@ -57,6 +57,7 @@ These limits are the same for every space. Only the number of people in a call c
 | People in a direct message | 8, including you |
 | Groups in your sidebar | 50 per space |
 | People in a call | 50 |
+| Shared screens in a call at a time | 2 |
 
 ## Spaces and people
 

@@ -113,6 +113,12 @@ Sie steht unter **Entwürfe und Geplantes** mit dem Grund: [Wenn eine Nachricht 
 3. Ist unter **Geräte wählen** das richtige Gerät eingestellt?
 4. Wähle **Ton einschalten**, wenn die Schaltfläche zu sehen ist.
 
+### Ich kann meinen Bildschirm nicht teilen
+
+- Zwei Personen teilen ihren schon: Warte, bis eine von ihnen aufhört.
+- Auf dem Handy und in der Desktop-App siehst du geteilte Bildschirme, teilst aber keinen eigenen. Nimm einen Browser auf einem Computer.
+- Nach deiner Auswahl passiert nichts: Erlaube dem Browser in den Datenschutzeinstellungen des Systems, den Bildschirm aufzunehmen.
+
 ### Es gibt kein Telefonsymbol
 
 Deine Installation bietet keine Anrufe an, du benutzt die Desktop-App unter Windows oder Linux oder unter macOS eine [alte Version](../start/apps.md#updates) davon, der Channel ist archiviert oder mit einem anderen Space geteilt, oder dort dürfen nur bestimmte Personen einen starten.

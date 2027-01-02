@@ -1,5 +1,5 @@
 import type { Track } from "livekit-client";
-import { useEffect, useRef } from "react";
+import { type RefObject, useEffect, useRef } from "react";
 import { cn } from "@/lib/utils";
 
 interface CallVideoProps {
@@ -9,24 +9,31 @@ interface CallVideoProps {
   // The person's own camera shows mirrored, as in a mirror.
   mirrored?: boolean;
   className?: string;
+  // For whoever does something with the element, such as showing it in full screen.
+  ref?: RefObject<HTMLVideoElement | null>;
 }
 
 // A camera or a screen in the call. The sound runs separately (call-session.ts): a video never plays it.
-export function CallVideo({ track, fit, mirrored = false, className }: CallVideoProps) {
-  const ref = useRef<HTMLVideoElement>(null);
+export function CallVideo({ track, fit, mirrored = false, className, ref }: CallVideoProps) {
+  const own = useRef<HTMLVideoElement>(null);
+  const video = ref ?? own;
   useEffect(() => {
-    const element = ref.current;
+    const element = video.current;
     if (element === null) {
       return;
     }
+    // An iPhone leaves a video paused when it comes back from full screen; what is live has no reason to stand still.
+    const goOn = () => void element.play().catch(() => {});
+    element.addEventListener("webkitendfullscreen", goOn);
     track.attach(element);
     return () => {
+      element.removeEventListener("webkitendfullscreen", goOn);
       track.detach(element);
     };
-  }, [track]);
+  }, [track, video]);
   return (
     <video
-      ref={ref}
+      ref={video}
       autoPlay
       playsInline
       muted

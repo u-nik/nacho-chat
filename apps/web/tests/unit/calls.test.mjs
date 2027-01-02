@@ -1,13 +1,20 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { CALL_SCREEN_SETTLE_MS } from "../../src/constants/chat.ts";
 import {
+  arrangeScreens,
   callMinutes,
   callsOnPage,
   gridColumns,
+  keptChoice,
   offersCall,
   ringsFor,
   runningCall,
-  sharerOf,
+  screenClick,
+  screenOrder,
+  screensInTheWay,
+  shownScreens,
+  takesScreenBack,
 } from "../../src/lib/calls.ts";
 
 const MIA = { id: "m-mia", kind: "person", name: "Mia", avatarUrl: null, status: "active", guest: false };
@@ -78,14 +85,111 @@ test("the grid is as square as the tiles allow, with at most four columns", () =
   assert.deepEqual([1, 2, 3, 4, 5, 9, 10, 16, 50].map(gridColumns), [1, 2, 2, 2, 3, 3, 4, 4, 4]);
 });
 
-test("one person shows their screen at a time: the first one who does", () => {
-  const people = [
-    { id: "a", screen: null },
-    { id: "b", screen: "track-b" },
-    { id: "c", screen: "track-c" },
-  ];
-  assert.equal(sharerOf(people)?.id, "b");
-  assert.equal(sharerOf([{ id: "a", screen: null }]), null);
+const sharing = (...ids) => ids.map((id) => ({ id, local: id === "me", sharing: true, screen: `track-${id}` }));
+const watching = (...ids) => ids.map((id) => ({ id, local: id === "me", sharing: false, screen: null }));
+const idsOf = (people) => people.map((person) => person.id);
+
+test("screens keep the order in which they began, whatever the order of the people", () => {
+  assert.deepEqual(screenOrder([], [...watching("a"), ...sharing("b")]), ["b"]);
+  // Somebody before them in the list begins later.
+  assert.deepEqual(screenOrder(["b"], sharing("a", "b")), ["b", "a"]);
+  // Whoever stops makes room, and comes last when they begin again.
+  assert.deepEqual(screenOrder(["b", "a"], [...sharing("a"), ...watching("b")]), ["a"]);
+  assert.deepEqual(screenOrder(["a"], sharing("a", "b")), ["a", "b"]);
+});
+
+test("a call shows the two screens that began first, and none whose picture has not arrived", () => {
+  const people = [...watching("w"), ...sharing("a", "b", "c")];
+  assert.deepEqual(idsOf(shownScreens(people, ["c", "a", "b"])), ["c", "a"]);
+  assert.deepEqual(idsOf(shownScreens(people, [])), []);
+  // The one still on its way keeps its place: the third does not show up in between.
+  const waiting = people.map((person) => (person.id === "a" ? { ...person, screen: null } : person));
+  assert.deepEqual(idsOf(shownScreens(waiting, ["c", "a", "b"])), ["c"]);
+  // Somebody who has left meanwhile.
+  assert.deepEqual(idsOf(shownScreens(sharing("a"), ["gone", "a"])), ["a"]);
+});
+
+test("a third person waits for one of two screens; one's own is not in the way", () => {
+  assert.deepEqual(idsOf(screensInTheWay([...watching("me"), ...sharing("a", "b")])), ["a", "b"]);
+  assert.deepEqual(screensInTheWay([...watching("me", "b"), ...sharing("a")]), []);
+  assert.deepEqual(screensInTheWay(sharing("me", "a")), []);
+  // Also while the picture of the second has not arrived.
+  assert.equal(screensInTheWay([...sharing("a"), { id: "b", local: false, sharing: true, screen: null }]).length, 2);
+});
+
+test("of three screens, those that have only just gone out go back, never one that ran before", () => {
+  // Two began at the same moment while one ran: both newcomers see three and go back, the one that ran stays.
+  const newcomer = 200;
+  const running = 60_000;
+  assert.equal(takesScreenBack(3, newcomer), true);
+  assert.equal(takesScreenBack(3, running), false);
+  assert.equal(takesScreenBack(3, CALL_SCREEN_SETTLE_MS - 1), true);
+  assert.equal(takesScreenBack(3, CALL_SCREEN_SETTLE_MS), false);
+  // Two have room.
+  assert.equal(takesScreenBack(2, newcomer), false);
+});
+
+test("two screens of others stand side by side; in a narrow call one is large and the other small", () => {
+  const screens = sharing("a", "b");
+  const arranged = (chosen, narrow) => {
+    const { large, small } = arrangeScreens(screens, chosen, narrow);
+    return [idsOf(large), idsOf(small)];
+  };
+  assert.deepEqual(arranged(null, false), [["a", "b"], []]);
+  assert.deepEqual(arranged(null, true), [["a"], ["b"]]);
+  assert.deepEqual(arranged("b", false), [["b"], ["a"]]);
+  assert.deepEqual(arranged("b", true), [["b"], ["a"]]);
+  // The chosen one has stopped.
+  assert.deepEqual(arranged("gone", false), [["a", "b"], []]);
+});
+
+test("one's own screen is small until the person makes it large", () => {
+  const { large, small } = arrangeScreens(sharing("me", "a"), null, false);
+  assert.deepEqual([idsOf(large), idsOf(small)], [["a"], ["me"]]);
+  assert.deepEqual(arrangeScreens(sharing("me"), null, false).large, []);
+  assert.deepEqual(idsOf(arrangeScreens(sharing("me", "a"), "me", false).large), ["me"]);
+});
+
+test("a click enlarges a screen and a second one goes back", () => {
+  const both = sharing("a", "b");
+  assert.deepEqual(screenClick(both, null, false, "a"), { chosen: "a", action: "enlarge" });
+  assert.deepEqual(screenClick(both, "a", false, "a"), { chosen: null, action: "shrink" });
+  // The other one, in the row, changes places with it.
+  assert.deepEqual(screenClick(both, "a", false, "b"), { chosen: "b", action: "enlarge" });
+
+  const own = sharing("me", "a");
+  assert.deepEqual(screenClick(own, null, false, "me"), { chosen: "me", action: "enlarge" });
+  assert.deepEqual(screenClick(own, "me", false, "me"), { chosen: null, action: "shrink" });
+  assert.deepEqual(screenClick(own, "me", false, "a"), { chosen: null, action: "enlarge" });
+  assert.deepEqual(screenClick(sharing("me"), null, false, "me"), { chosen: "me", action: "enlarge" });
+});
+
+test("a choice lasts as long as there is something to choose", () => {
+  assert.equal(keptChoice(sharing("a", "b"), "a"), "a");
+  assert.equal(keptChoice(sharing("me", "a"), "me"), "me");
+  assert.equal(keptChoice(sharing("me"), "me"), "me");
+  assert.equal(keptChoice(sharing("a", "b"), null), null);
+  // The chosen one has stopped, or is the only one left: the next one to begin stands beside it again.
+  assert.equal(keptChoice(sharing("b"), "a"), null);
+  assert.equal(keptChoice(sharing("a"), "a"), null);
+});
+
+test("in a narrow call a tap on either screen swaps them", () => {
+  const both = sharing("a", "b");
+  const largeAfter = (chosen, id) =>
+    idsOf(arrangeScreens(both, screenClick(both, chosen, true, id).chosen, true).large);
+  for (const id of ["a", "b"]) {
+    assert.deepEqual(largeAfter(null, id), ["b"]);
+    assert.deepEqual(largeAfter("b", id), ["a"]);
+  }
+});
+
+test("a click on a screen that is large by itself changes nothing", () => {
+  assert.equal(screenClick(sharing("a"), null, false, "a"), null);
+  assert.equal(screenClick(sharing("a"), null, true, "a"), null);
+  // The person's own screen beside it does not take its place.
+  assert.equal(screenClick(sharing("me", "a"), null, false, "a"), null);
+  assert.equal(screenClick(sharing("me", "a"), null, true, "a"), null);
 });
 
 test("a call in a direct message rings for whoever is not in it yet, while somebody is", () => {

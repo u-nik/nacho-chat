@@ -353,6 +353,9 @@ takes: no history, nothing the code says at first glance, nothing the specificat
   the reload like files.
 - Before every microphone or camera the page opens, for a clip or in a call (`src/lib/call-session.ts`), it calls
   `allowDevices` (`src/lib/desktop.ts`): the desktop app asks the person there and refuses a page that skips it.
+- Only `src/lib/screen-capture.ts` asks for a screen, and nothing that takes time comes between the click and it: Safari
+  and Firefox refuse the choice after an `await`. Whoever gets the capture stops it in every way that leads to no share.
+  How many screens a call shows, which of them large, and who takes theirs back are pure functions in `src/lib/calls.ts`.
 - Audio and video of messages play only in `MediaPlayer` (`src/components/files/`), never through `autoPlay`:
   `src/lib/playback.ts` knows what plays in the tab and stops it for the next one. The row of the history that plays
   stays rendered however far it is scrolled away (`withPlayingRow`): taken out of the page, it would fall silent. That

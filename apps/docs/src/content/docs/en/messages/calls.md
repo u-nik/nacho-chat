@@ -20,9 +20,24 @@ You join with the microphone on and the camera off. In a direct message, the oth
 | --- | --- |
 | **Turn the microphone off** | Mutes you. <kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>Space</kbd> does the same from anywhere in Nacho. |
 | **Turn the camera on** | Shows your camera. |
-| **Share the screen** | Shows a window, a tab or the whole screen. One person at a time. |
+| **Share the screen** | Shows a window, a tab or the whole screen. Two people at a time. |
 | **Choose devices** | Picks microphone, camera and, where the browser allows it, the speaker. |
 | **Leave the call** | Ends the call for you. |
+
+### Watch shared screens
+
+Two people can share their screens at the same time. Both screens stand side by side, each with the name of the person. Where there is little room, as on a phone, one is large and the other small.
+
+![Two shared screens side by side in a call, with the people in a row below them](../../../../assets/screenshots/en/messages/call-screens.webp)
+
+- Click a screen to enlarge it, and once more to go back. Where one is large and the other small, a tap swaps them.
+- Show a screen in full screen with the button in its corner.
+- A screen shared with sound has a button that mutes it, for you alone.
+- Your own screen shows only as a small picture. Click it to see what the others see.
+
+If two people already share, wait until one of them stops. If several people start at the same moment and that makes more than two, Nacho takes back the screens that have just begun and tells their owners: they can try again.
+
+### Do something else meanwhile
 
 You can read and write in other conversations while the call goes on. A bar above the content leads back to it. Closing the tab, in the desktop app the window, or signing out leaves the call.
 
@@ -32,10 +47,12 @@ The call ends for everybody when the last person has left. The history then says
 
 - No sound: choose **Turn on sound** if the button is shown; some browsers wait for a click.
 - Microphone or camera is missing: allow both for the address of Nacho in the settings of the browser, then choose the right device under **Choose devices**. In the desktop app, allow both for Nacho in the privacy settings of the system.
+- The sound of a shared screen is missing: only some browsers can share the sound of the whole computer without the voices of the call. In the others, share a tab and switch on its sound when the browser asks what to share.
 - No phone button: your installation does not offer calls, you use the desktop app on Windows or Linux or an [old version](../start/apps.md#updates) of it on macOS, the channel is archived or [shared with another space](../channels/shared-channels.md), [only certain people may post](../channels/manage.md#let-only-certain-people-post) there and nobody has started a call yet, or it is your [chat with yourself](../channels/direct-messages.md#your-chat-with-yourself).
 
 ## Limits
 
 - One call per conversation at a time.
 - Up to 50 people in a call; an installation can set a different number.
+- Two shared screens in a call at a time.
 - The desktop app offers calls on macOS, without sharing your screen. On Windows and Linux, use the browser.

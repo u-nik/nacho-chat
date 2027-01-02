@@ -1,0 +1,53 @@
+// What the browser's choice of a screen takes beyond the types of the DOM library.
+interface ScreenOptions extends DisplayMediaStreamOptions {
+  audio: boolean | (MediaTrackConstraints & { restrictOwnAudio?: boolean });
+  systemAudio?: "include" | "exclude";
+}
+
+// At most 1080p, as livekit-client asks for itself: encoding a larger picture costs the sender too much.
+const SCREEN_SIZE = { width: 1920, height: 1080 };
+const SCREEN_FRAME_RATE = 30;
+
+// Safari, but no other browser that names it: only Safari says "Version".
+const SAFARI = /\bVersion\/(\d+)[\d.]* (?:Mobile\/\S+ )?Safari\//;
+
+// What the page asks the browser for when the person shares their screen.
+//
+// The sound of the whole system contains the call itself, and two people who share it would send each other's voices
+// back. So the browser leaves out the page's own sound (restrictOwnAudio), and where it cannot, it offers no sound of
+// the system, only that of a tab.
+export function screenOptions(supported: MediaTrackSupportedConstraints, userAgent: string): ScreenOptions {
+  const leavesOutOwn = "restrictOwnAudio" in supported && supported.restrictOwnAudio === true;
+  const safari = SAFARI.exec(userAgent)?.[1];
+  return {
+    // Safari 17 cannot be told a size, a bug of its own; livekit-client leaves it out there as well.
+    video:
+      safari === "17"
+        ? true
+        : {
+            width: safari === undefined ? { ideal: SCREEN_SIZE.width } : { max: SCREEN_SIZE.width },
+            height: safari === undefined ? { ideal: SCREEN_SIZE.height } : { max: SCREEN_SIZE.height },
+            frameRate: SCREEN_FRAME_RATE,
+          },
+    audio: leavesOutOwn ? { restrictOwnAudio: true } : true,
+    ...(!leavesOutOwn && { systemAudio: "exclude" }),
+  };
+}
+
+// Opens the browser's choice of screen, window or tab. Only straight from a click: Safari and Firefox refuse it after
+// anything that takes time.
+export function captureScreen(): Promise<MediaStream> {
+  const { mediaDevices, userAgent } = navigator;
+  return mediaDevices.getDisplayMedia(screenOptions(mediaDevices.getSupportedConstraints(), userAgent));
+}
+
+export function stopCapture(stream: MediaStream): void {
+  for (const track of stream.getTracks()) {
+    track.stop();
+  }
+}
+
+// Whoever cancels the browser's choice of screen has changed their mind: that is no problem.
+export function choseNoScreen(error: unknown): boolean {
+  return error instanceof Error && error.name === "NotAllowedError";
+}

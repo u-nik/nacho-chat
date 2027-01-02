@@ -113,6 +113,12 @@ It is under **Drafts and scheduled** with the reason: [If a message is not sent]
 3. Is the right device selected under **Choose devices**?
 4. Choose **Turn on sound** if the button is shown.
 
+### I cannot share my screen
+
+- Two people already share theirs: wait until one of them stops.
+- On phones and in the desktop app you can watch shared screens but not share your own. Use a browser on a computer.
+- Nothing happens after your choice: allow the browser to record the screen in the privacy settings of the system.
+
 ### There is no phone button
 
 Your installation does not offer calls, you use the desktop app on Windows or Linux or an [old version](../start/apps.md#updates) of it on macOS, the channel is archived or shared with another space, or only certain people may start one there.

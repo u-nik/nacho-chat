@@ -528,6 +528,15 @@ in a last row the time in `caption` with even digits, the speed, the volume and 
 next to the accent. On a touch screen the volume has no slider: the device has keys for it. One that nothing has scanned
 is tinted like such a file card, with the same icon and words above the position.
 
+A screen shown in a call is a `rounded-surface` with a border, on `sunken` where the picture leaves room: most screens
+are as light as the panel, and without the border they would run into it. Alone it stands beside the people, a strip of
+160 px; two stand side by side at the same width, 12 px apart, above a row with the people, 80 px high (96 px on a touch
+screen), in which a screen that is not large comes first. Below 720 px only one is large. The whole picture is the
+button that enlarges it. Its other buttons are `secondary` icons: at the upper right of a large screen, and one above
+the other along the right edge of a small one, so that its middle stays free. The name stands at the lower left in
+`caption` on `surface`: on `surface-glass`, as on the picture of a person, a light screen would show through in the dark
+scheme.
+
 "New messages" and "Jump to latest" are one 40 px pill at the bottom center of the history, on `surface` with a border
 and `shadow-raised`: an arrow and the text, and while it counts something new the number as a badge on
 `gradient-primary` (the look of `mention`, without the `@`). In front of "Anna is typing …" three dots stand for it,

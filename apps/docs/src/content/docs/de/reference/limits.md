@@ -57,6 +57,7 @@ Diese Grenzen gelten für jeden Space gleich. Nur die Zahl der Personen in einem
 | Personen in einer Direktnachricht | 8, dich eingeschlossen |
 | Gruppen in deiner Seitenleiste | 50 je Space |
 | Personen in einem Anruf | 50 |
+| Geteilte Bildschirme gleichzeitig in einem Anruf | 2 |
 
 ## Spaces und Personen
 
