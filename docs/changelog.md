@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.50.0](https://github.com/u-nik/nacho-chat/compare/v0.49.0...v0.50.0) (2027-01-02)
+
+
+### Features
+
+* **calls:** share the screen without a call ([#392](https://github.com/u-nik/nacho-chat/issues/392)) ([8f1178d](https://github.com/u-nik/nacho-chat/commit/8f1178dbf9c4383b93ec0f23e5ad1bca2a5bbbc5))
+* **calls:** two shared screens side by side in a call ([#391](https://github.com/u-nik/nacho-chat/issues/391)) ([89c9336](https://github.com/u-nik/nacho-chat/commit/89c93364294c196cebc4fbb410a095d1f736ccb4))
+* **desktop:** record clips and make calls in the desktop client on macOS ([#355](https://github.com/u-nik/nacho-chat/issues/355)) ([#373](https://github.com/u-nik/nacho-chat/issues/373)) ([5d7ac18](https://github.com/u-nik/nacho-chat/commit/5d7ac186b72b77f2463731379beb3beae9a676a0))
+* **desktop:** texts of the desktop client in JSON ([#318](https://github.com/u-nik/nacho-chat/issues/318)) ([#363](https://github.com/u-nik/nacho-chat/issues/363)) ([e6c4f3a](https://github.com/u-nik/nacho-chat/commit/e6c4f3abce011fd832110cc7a2998e9e1f2bd2c0))
+* direct messages show their author who has seen them ([#379](https://github.com/u-nik/nacho-chat/issues/379)) ([#388](https://github.com/u-nik/nacho-chat/issues/388)) ([913f98b](https://github.com/u-nik/nacho-chat/commit/913f98b6238115e74b33b49061d470fdd06736df))
+* OpenSearch as an optional engine of the search, faster and with parts of words ([#389](https://github.com/u-nik/nacho-chat/issues/389)) ([713feb1](https://github.com/u-nik/nacho-chat/commit/713feb11a9736f88dcb8802143556e9dc77c1d9e))
+* priority of a message, and asking for acknowledgement ([#374](https://github.com/u-nik/nacho-chat/issues/374)) ([#382](https://github.com/u-nik/nacho-chat/issues/382)) ([6c9f6af](https://github.com/u-nik/nacho-chat/commit/6c9f6af483bbb2277bb53cc0b5d689cd27558498))
+* self-deleting messages, covered until opened and gone a short time later ([#386](https://github.com/u-nik/nacho-chat/issues/386)) ([0329691](https://github.com/u-nik/nacho-chat/commit/032969117bc22471652b4016eea685a13c165416))
+* the edit history of one's own messages, and bringing an earlier text back ([#375](https://github.com/u-nik/nacho-chat/issues/375)) ([#383](https://github.com/u-nik/nacho-chat/issues/383)) ([d5ae326](https://github.com/u-nik/nacho-chat/commit/d5ae32604c4e96e2f23097bef761f80b81aeb27a))
+* the search finds beginnings of words, and stays fast with many Spaces ([#384](https://github.com/u-nik/nacho-chat/issues/384)) ([1552797](https://github.com/u-nik/nacho-chat/commit/1552797d236200d480ab0577c09028510b44ccf2))
+
+
+### Documentation
+
+* keep rules in AGENTS.md and the architecture in ARCHITECTURE.md ([#390](https://github.com/u-nik/nacho-chat/issues/390)) ([2165fc3](https://github.com/u-nik/nacho-chat/commit/2165fc3926a8385a9872f65d36119bc4d900adaa))
+
 ## [0.49.0](https://github.com/u-nik/nacho-chat/compare/v0.48.0...v0.49.0) (2026-12-30)
 
 
