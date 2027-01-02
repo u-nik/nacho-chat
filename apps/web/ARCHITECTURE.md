@@ -495,7 +495,7 @@ takes: no history, nothing the code says at first glance, nothing the specificat
   `cameBeforeEnd` in `src/lib/quiet.ts` and `quietTimeOf` in the worker): whoever changes one changes the other. The
   bridge stays at `version: 1` for as long as pages of an earlier build may run in an app; something new is a member of
   its own, which the page checks for before it uses it, such as `media`: the devices with which the page may offer clips
-  and calls in the app (`offersDevices`). When the app's window is closed, the page lets go of them
+  and calls in the app, and the screen where it may share that (`offersDevices`). When the app's window is closed, the page lets go of them
   (`src/components/layout/use-window-closed.ts`).
 - Whether the account is quiet (a pause, or outside its working hours; `docs/specification.md` 3.14) the server says, in
   `quietTime` of the account; the client computes no working hours. `src/lib/quiet.ts` reads it, and whatever makes

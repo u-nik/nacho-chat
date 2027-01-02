@@ -50,7 +50,7 @@ Gut zu wissen:
 - Die App kann sich mehrere Installationen merken und zeigt immer eine.
 - „Bei der Anmeldung starten“ im Menü der App lässt sie mit deinem Computer starten, ohne ihr Fenster zu zeigen.
 - Links, die mit `nacho://` beginnen, öffnen sich in der App.
-- Unter macOS kannst du in der App auch [anrufen](../messages/calls.md) und [Clips aufnehmen](../messages/clips.md). Unter Windows und Linux nimmst du dafür den Browser; abspielen lassen sich Clips überall in der App.
+- Unter macOS kannst du in der App auch [anrufen](../messages/calls.md), [Clips aufnehmen](../messages/clips.md) und [deinen Bildschirm teilen](#den-bildschirm-unter-macos-teilen). Unter Windows und Linux nimmst du dafür den Browser; abspielen lassen sich Clips überall in der App.
 
 ### Mikrofon und Kamera unter macOS
 
@@ -59,8 +59,16 @@ Wenn du zum ersten Mal einen Clip aufnimmst oder an einem Anruf teilnimmst, frag
 - Nach „Nicht erlauben“ wird nichts aufgenommen, und in einem Anruf hörst du nur zu. Beim nächsten Versuch fragt die App wieder.
 - Gibt macOS der App keinen Zugriff, schalte Nacho in den Systemeinstellungen unter „Datenschutz & Sicherheit“ ein, in „Mikrofon“ und in „Kamera“.
 - Schließt du das Fenster, verlässt du einen Anruf, und eine Aufnahme endet. Was bis dahin aufgenommen ist, wartet am Eingabefeld. Minimierst du das Fenster, läuft der Anruf weiter.
-- Deinen Bildschirm kannst du aus der App nicht teilen. Einen Bildschirm, den jemand anderes teilt, siehst du.
 - Fehlen unter macOS die Knöpfe zum Aufnehmen und der Hörer, stammt deine App oder deine Installation aus der Zeit, bevor das ging. [Aktualisiere](#updates) zuerst die App.
+
+### Den Bildschirm unter macOS teilen
+
+Ab macOS 15 teilst du deinen Bildschirm in der App wie im Browser, [in einem Anruf](../messages/calls.md#während-des-anrufs) und [ohne Anruf](../messages/calls.md#den-bildschirm-ohne-anruf-teilen). macOS fragt jedes Mal, welches Fenster oder welchen Bildschirm die anderen sehen dürfen. Vorher musst du nichts erlauben.
+
+- Brichst du ab, wird nichts geteilt. Beim nächsten Klick fragt macOS wieder.
+- Die anderen sehen deinen Bildschirm ohne seinen Ton. Soll auch Ton dabei sein, nimm einen Browser, der das kann.
+- Schließt du das Fenster der App, endet das Teilen. Minimierst du es, geht das Teilen weiter.
+- Fehlt der Knopf, ist dein macOS älter als Version 15, oder deine App oder deine Installation stammt aus der Zeit, bevor das ging. [Aktualisiere](#updates) zuerst die App, oder nimm den Browser. Einen Bildschirm, den jemand anderes teilt, siehst du auf jeden Fall.
 
 ### Updates
 

@@ -28,6 +28,7 @@ afterEach(() => {
 test("a browser offers everything and asks the person itself", async () => {
   assert.equal(inDesktopApp(), false);
   assert.equal(offersDevices("microphone", "camera"), true);
+  assert.equal(offersDevices("screen"), true);
   assert.equal(await allowDevices(), true);
 });
 
@@ -41,12 +42,22 @@ test("the app offers what its devices are enough for", () => {
   assert.equal(offersDevices("microphone", "camera"), false);
 });
 
+test("the app offers the screen only where it names it, whatever its devices are enough for", () => {
+  // An app from before #372, or on a system where nobody has tried it.
+  openIn(["microphone", "camera"]);
+  assert.equal(offersDevices("screen"), false);
+  openIn(["microphone", "camera", "screen"]);
+  assert.equal(offersDevices("screen"), true);
+  assert.equal(offersDevices("microphone", "camera"), true);
+});
+
 test("an app that names no devices offers nothing, and neither does one from before the field", () => {
   const { nachoDesktop } = openIn([]);
   assert.equal("media" in nachoDesktop, false);
   assert.equal("requestMedia" in nachoDesktop, false);
   assert.equal(inDesktopApp(), true);
   assert.equal(offersDevices("microphone"), false);
+  assert.equal(offersDevices("screen"), false);
 });
 
 test("the page may open a device once the app has said yes", async () => {

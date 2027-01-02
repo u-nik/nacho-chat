@@ -26,11 +26,15 @@ test("only the app's object counts as the app", () => {
   }
 });
 
-test("of the devices the app names, the page takes those it knows", () => {
+test("of what the app names, the page takes what it knows", () => {
   assert.deepEqual(parseDesktopMedia(["microphone", "camera"]), ["microphone", "camera"]);
   assert.deepEqual(parseDesktopMedia(["camera"]), ["camera"]);
-  assert.deepEqual(parseDesktopMedia(["camera", "screen", 1, null, "microphone", "camera"]), ["microphone", "camera"]);
-  // An app from before the field names none.
+  assert.deepEqual(parseDesktopMedia(["microphone", "camera", "screen"]), ["microphone", "camera", "screen"]);
+  assert.deepEqual(parseDesktopMedia(["screen", "keyboard", 1, null, "microphone", "screen"]), [
+    "microphone",
+    "screen",
+  ]);
+  // An app from before the field names nothing.
   for (const media of [undefined, null, [], "microphone", { 0: "microphone", length: 1 }, true, ["Microphone"], [[]]]) {
     assert.deepEqual(parseDesktopMedia(media), [], JSON.stringify(media));
   }

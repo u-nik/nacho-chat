@@ -116,7 +116,8 @@ Sie steht unter **Entwürfe und Geplantes** mit dem Grund: [Wenn eine Nachricht 
 ### Ich kann meinen Bildschirm nicht teilen
 
 - Zwei Personen teilen ihren schon: Warte, bis eine von ihnen aufhört.
-- Auf dem Handy und in der Desktop-App siehst du geteilte Bildschirme, teilst aber keinen eigenen. Nimm einen Browser auf einem Computer.
+- Auf dem Handy siehst du geteilte Bildschirme, teilst aber keinen eigenen. Nimm einen Browser auf einem Computer.
+- In der Desktop-App gibt es den Knopf [ab macOS 15](../start/apps.md#den-bildschirm-unter-macos-teilen). Unter einem älteren macOS, unter Windows und unter Linux nimmst du einen Browser.
 - Nach deiner Auswahl passiert nichts: Erlaube dem Browser in den Datenschutzeinstellungen des Systems, den Bildschirm aufzunehmen.
 
 ### Es gibt kein Telefonsymbol

@@ -10,6 +10,9 @@ const SCREEN_FRAME_RATE = 30;
 
 // Safari, but no other browser that names it: only Safari says "Version".
 const SAFARI = /\bVersion\/(\d+)[\d.]* (?:Mobile\/\S+ )?Safari\//;
+// The desktop app on macOS: Safari's engine, whose web view says neither "Version" nor "Safari". The app offers the
+// screen only with an engine later than that of Safari 17 (apps/desktop/src-tauri/src/media.rs).
+const APPLE_WEB_VIEW = /\bAppleWebKit\/[\d.]+ \(KHTML, like Gecko\)$/;
 
 // What the page asks the browser for when the person shares their screen.
 //
@@ -19,14 +22,15 @@ const SAFARI = /\bVersion\/(\d+)[\d.]* (?:Mobile\/\S+ )?Safari\//;
 export function screenOptions(supported: MediaTrackSupportedConstraints, userAgent: string): ScreenOptions {
   const leavesOutOwn = "restrictOwnAudio" in supported && supported.restrictOwnAudio === true;
   const safari = SAFARI.exec(userAgent)?.[1];
+  const apple = safari !== undefined || APPLE_WEB_VIEW.test(userAgent);
   return {
     // Safari 17 cannot be told a size, a bug of its own; livekit-client leaves it out there as well.
     video:
       safari === "17"
         ? true
         : {
-            width: safari === undefined ? { ideal: SCREEN_SIZE.width } : { max: SCREEN_SIZE.width },
-            height: safari === undefined ? { ideal: SCREEN_SIZE.height } : { max: SCREEN_SIZE.height },
+            width: apple ? { max: SCREEN_SIZE.width } : { ideal: SCREEN_SIZE.width },
+            height: apple ? { max: SCREEN_SIZE.height } : { ideal: SCREEN_SIZE.height },
             frameRate: SCREEN_FRAME_RATE,
           },
     audio: leavesOutOwn ? { restrictOwnAudio: true } : true,

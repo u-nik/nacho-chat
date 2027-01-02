@@ -9,8 +9,8 @@
 export const DESKTOP_COMMANDS = ["switcher", "shortcuts"] as const;
 export type DesktopCommand = (typeof DESKTOP_COMMANDS)[number];
 
-// The devices the app can let the page use for clips and calls.
-export const DESKTOP_MEDIA = ["microphone", "camera"] as const;
+// What the app can let the page use for clips and calls: the two devices, and the screen for sharing it.
+export const DESKTOP_MEDIA = ["microphone", "camera", "screen"] as const;
 export type DesktopMedia = (typeof DESKTOP_MEDIA)[number];
 
 // What the app asks of the page: open the message of a notification the person clicked, carry out a command of the
@@ -32,9 +32,10 @@ export interface DesktopNotice {
 // The object the app puts on the window. `notify` resolves to whether the app showed the notification: not while the
 // person sits in front of its window. `listen` returns the way to stop listening.
 //
-// `media` names the devices the app lets the page use on this system (parseDesktopMedia); an app from before the field
-// has none. `requestMedia` comes along with it: it resolves to whether the page may use them, after the app has asked the
-// person if need be. The app refuses the devices to a page that did not ask.
+// `media` names what the app lets the page use on this system (parseDesktopMedia); an app from before the field has none,
+// and an earlier app that has it names no screen. `requestMedia` comes along with it: it resolves to whether the page may
+// use microphone and camera, after the app has asked the person if need be. The app refuses both to a page that did not
+// ask. For the screen the page does not ask the app: the system's picker asks the person every time.
 export interface DesktopShell {
   version: 1;
   setBadge: (count: number) => Promise<void>;
@@ -57,9 +58,9 @@ export function isDesktopShell(value: unknown): value is DesktopShell {
   );
 }
 
-// The devices the app names, without what this page does not know; none if it names them in no known shape.
+// What the app names, without what this page does not know; nothing if it names it in no known shape.
 export function parseDesktopMedia(value: unknown): DesktopMedia[] {
-  return Array.isArray(value) ? DESKTOP_MEDIA.filter((device) => value.includes(device)) : [];
+  return Array.isArray(value) ? DESKTOP_MEDIA.filter((name) => value.includes(name)) : [];
 }
 
 const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;

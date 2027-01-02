@@ -48,9 +48,13 @@ export type MediaAnswer = "yes" | "no" | "wait";
 /**
  * Puts the page into the app, from its next load on. The app names no devices, as one of an earlier release and one on a
  * system without them, unless `media` says otherwise: then it names microphone and camera, and `media` is the person's
- * answer, which `answerMedia` changes. Like the app, the window opens a device only after a yes.
+ * answer, which `answerMedia` changes. Like the app, the window opens a device only after a yes. With `screen`, the app
+ * names the screen as well; the system's choice of one is the test's (fakePicker in support/calls.ts).
  */
-export async function inDesktopApp(page: Page, { media }: { media?: MediaAnswer } = {}): Promise<void> {
+export async function inDesktopApp(
+  page: Page,
+  { media, screen = false }: { media?: MediaAnswer; screen?: boolean } = {},
+): Promise<void> {
   const stub = `(() => {
     const state = {
       shown: [], asked: 0, badges: [], played: 0, registrations: 0, subscriptions: 0, watching: false, mediaAsked: 0,
@@ -123,7 +127,7 @@ export async function inDesktopApp(page: Page, { media }: { media?: MediaAnswer 
   })();`;
   const bridge = BRIDGE.replaceAll("__NACHO_ORIGIN__", JSON.stringify(APP_ORIGIN)).replaceAll(
     "__NACHO_MEDIA__",
-    JSON.stringify(media === undefined ? [] : ["microphone", "camera"]),
+    JSON.stringify([...(media === undefined ? [] : ["microphone", "camera"]), ...(screen ? ["screen"] : [])]),
   );
   await page.addInitScript({ content: `${stub}\n${bridge}` });
 }

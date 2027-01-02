@@ -116,7 +116,8 @@ It is under **Drafts and scheduled** with the reason: [If a message is not sent]
 ### I cannot share my screen
 
 - Two people already share theirs: wait until one of them stops.
-- On phones and in the desktop app you can watch shared screens but not share your own. Use a browser on a computer.
+- On phones you can watch shared screens but not share your own. Use a browser on a computer.
+- In the desktop app, the button is there [from macOS 15 on](../start/apps.md#share-your-screen-on-macos). On an older macOS, on Windows and on Linux, use a browser.
 - Nothing happens after your choice: allow the browser to record the screen in the privacy settings of the system.
 
 ### There is no phone button

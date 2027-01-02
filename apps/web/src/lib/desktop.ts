@@ -21,15 +21,15 @@ export function inDesktopApp(): boolean {
   return shell() !== null;
 }
 
-// Whether the page may offer something that needs these devices: in the app only what it names, in a browser always,
-// which asks the person itself. It does not change while the page lives.
+// Whether the page may offer something that needs these devices, or the screen: in the app only what it names, in a
+// browser always, which asks the person itself. It does not change while the page lives.
 export function offersDevices(...needed: DesktopMedia[]): boolean {
   const current = shell();
   if (current === null) {
     return true;
   }
   const named = parseDesktopMedia(current.media);
-  return needed.every((device) => named.includes(device));
+  return needed.every((name) => named.includes(name));
 }
 
 // To be asked every time before the page opens microphone or camera: the app asks the person the first time and

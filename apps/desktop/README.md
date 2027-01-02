@@ -227,7 +227,7 @@ pre-release into `releases/download/desktop-prerelease/`.
 | `src-tauri/src/commands.rs`      | What the pages may ask of the app; `capabilities/` and `build.rs` grant it                               |
 | `src-tauri/src/menu.rs`          | Menu and tray                                                                                            |
 | `src-tauri/src/texts.rs`         | The app's own texts in the language of the system, for the menu, the tray, the questions and `src/`      |
-| `src-tauri/src/media.rs`         | Microphone and camera: on which systems the page gets them, the question, the answer to the web view     |
+| `src-tauri/src/media.rs`         | Microphone, camera, screen: on which systems the page gets them, the question, the web view's answer     |
 | `src-tauri/src/dialog.rs`        | The system's dialogs for the app's questions                                                             |
 | `src-tauri/src/update.rs`        | The app's own updates: the check, the download, the question and the restart                             |
 | `src-tauri/Info.plist`, `macos/` | What macOS wants for microphone and camera: the reasons in German and English, the entitlements          |
@@ -286,8 +286,8 @@ macOS, Windows and Linux, with the packages of the release (or of a run of the w
        microphone with Nacho's reason.
     2. Record a clip with sound and one with video, listen to each, send them: both play in the browser of the other
        person, with sound and picture.
-    3. Start a call in the app and join it in the browser: sound and picture arrive on both sides. The app has no button
-       to share the screen; a screen shared in the browser is shown in the app.
+    3. Start a call in the app and join it in the browser: sound and picture arrive on both sides. A screen shared in
+       the browser is shown in the app.
     4. Start a call in the browser: it rings in the app's window, and "Join" there and on the entry in the history joins.
     5. Minimize the window during a call: the call goes on. Close it: the other person sees that the app has left, and
        macOS shows neither microphone nor camera in use any more (a camera that was just being turned on: within 15
@@ -301,3 +301,20 @@ macOS, Windows and Linux, with the packages of the release (or of a run of the w
     On Windows and Linux, the app offers neither: no buttons to record at the composer, no phone in the header, and the
     entry of a running call has no "Join". Whoever has tried both there with a real microphone and camera names them in
     `src-tauri/src/media.rs` (specification 9).
+
+15. Sharing the screen on macOS 15 or later, with a second person in a browser. Note the version of macOS:
+    1. "Share the screen" in the header of a conversation: the system's picker appears, and neither the app nor macOS
+       asks for a permission. Cancel it: nothing has started, and no message appears. Click again: the picker is back.
+    2. Choose a window. The browser shows "Screen sharing" and, after "Watch", the window, sharp enough to read small
+       text. Stop with the button in the app: the picture is gone in the browser.
+    3. The same with a whole screen. Stop it this time in the system, in the menu bar: the app no longer says that it
+       shares, and the picture is gone in the browser.
+    4. In a call, share a window and close that window: the sharing ends in the app and in the browser, and the call
+       goes on.
+    5. Share in a call and minimize the app's window: the browser still sees the screen. Close the app's window: the
+       browser sees that the app has left, and macOS shows no sharing in the menu bar any more.
+    6. After an update of the app (step 11), share once more: macOS asks for no permission.
+
+    On macOS 14 and older, on Windows and on Linux, the app has no button to share the screen, and screens shared in a
+    browser are shown where it offers calls. Whoever has tried it on another system, in a call with a browser on the
+    other side, names it in `src-tauri/src/media.rs` (specification 9).

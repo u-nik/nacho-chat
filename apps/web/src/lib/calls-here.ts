@@ -1,5 +1,5 @@
 import { callsOnPage } from "./calls.ts";
-import { inDesktopApp, offersDevices } from "./desktop.ts";
+import { offersDevices } from "./desktop.ts";
 import { publicConfig } from "./public-config.ts";
 
 // Whether this page offers calls (callsOnPage); it does not change while the page lives.
@@ -9,6 +9,7 @@ export const callsHere = callsOnPage({
   webRtc: typeof RTCPeerConnection === "function",
 });
 
-// Whether the person can show their screen from here. A phone's browser cannot, and the desktop app does not offer it
-// (specification 9); both show the screens of others.
-export const sharesScreenHere = !inDesktopApp() && typeof navigator.mediaDevices?.getDisplayMedia === "function";
+// Whether the person can show their screen from here. A phone's browser cannot, and the desktop app only where it names
+// the screen (specification 3.16); everywhere else the page shows the screens of others.
+export const sharesScreenHere =
+  offersDevices("screen") && typeof navigator.mediaDevices?.getDisplayMedia === "function";

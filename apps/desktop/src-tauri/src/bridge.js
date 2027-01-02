@@ -2,7 +2,7 @@
 // apps/web/src/lib/desktop.ts with the contract in apps/web/src/lib/desktop-protocol.ts. The app puts this script into
 // its window before the page's scripts run; only the installation's own page gets `nachoDesktop`. The app replaces
 // __NACHO_ORIGIN__ with the installation's origin and __NACHO_MEDIA__ with the devices its page may offer clips and
-// calls with on this system (src/media.rs).
+// calls with on this system, and the screen where it may share that (src/media.rs).
 (() => {
   const origin = __NACHO_ORIGIN__;
   const media = __NACHO_MEDIA__;
@@ -58,7 +58,8 @@
         await invoke("desktop_badge", { count: Number.isSafeInteger(count) && count > 0 ? count : 0 });
       },
       notify: async (notice) => (await invoke("desktop_notify", { notice })) === true,
-      // What the page may open, once the app has said yes; without either, the page offers no clips and no calls.
+      // What the page may open, microphone and camera once the app has said yes; without either, the page offers no clips
+      // and no calls.
       ...(media.length > 0 && {
         media: Object.freeze(media),
         requestMedia: async () => (await invoke("desktop_media")) === true,

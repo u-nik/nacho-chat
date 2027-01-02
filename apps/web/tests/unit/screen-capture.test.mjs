@@ -5,6 +5,8 @@ import { choseNoScreen, screenOptions, sendCapture } from "../../src/lib/screen-
 const CHROME =
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36";
 const FIREFOX = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:140.0) Gecko/20100101 Firefox/140.0";
+// The web view of the desktop app on macOS 27.3, which is Safari's engine without its name.
+const DESKTOP_APP = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)";
 const safari = (version) =>
   `Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/${version} Safari/605.1.15`;
 
@@ -26,11 +28,9 @@ test("a screen has at most 1080p, said in the way each browser takes it", () => 
   const ideal = { width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: 30 };
   assert.deepEqual(screenOptions({}, CHROME).video, ideal);
   assert.deepEqual(screenOptions({}, FIREFOX).video, ideal);
-  assert.deepEqual(screenOptions({}, safari("26.1")).video, {
-    width: { max: 1920 },
-    height: { max: 1080 },
-    frameRate: 30,
-  });
+  const max = { width: { max: 1920 }, height: { max: 1080 }, frameRate: 30 };
+  assert.deepEqual(screenOptions({}, safari("26.1")).video, max);
+  assert.deepEqual(screenOptions({}, DESKTOP_APP).video, max);
   assert.equal(screenOptions({}, safari("17.4.1")).video, true);
 });
 

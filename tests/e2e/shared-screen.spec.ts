@@ -24,6 +24,7 @@ import {
   postMessages,
   spaceWithTwo,
 } from "./support/chat.ts";
+import { deliver, desktopOf, inDesktopApp } from "./support/desktop.ts";
 import { holdDevices, usedDevices, watchDevices } from "./support/devices.ts";
 import { expect, test } from "./support/fixtures.ts";
 
@@ -160,6 +161,58 @@ test("a screen chosen after signing out is sent to nobody", async ({ page, newSe
   expect(asked).toEqual([]);
   await expect(bensPage.getByTestId("call-share")).toBeVisible();
   await expect(bensPage.getByTestId("call-entry")).toHaveCount(0);
+});
+
+test("the desktop app shares the screen where it names it, without a call and in one, until its window is closed", async ({
+  page,
+  newSession,
+  guard,
+}) => {
+  test.slow();
+  const { space, bensPage } = await spaceWithTwo(page, newSession);
+  const [annasId, bensId] = [await ownMemberId(page, space), await ownMemberId(bensPage, space)];
+  const direct = await openDirect(page, space, [bensId]);
+  // In the app, the system offers the choice, each time.
+  const picker = await fakePicker(page, "Anna");
+  await watchDevices(page);
+  await inDesktopApp(page, { media: "no", screen: true });
+  await page.goto(`/s/${space.slug}/c/${direct.id}`);
+  await bensPage.goto(`/s/${space.slug}/c/${direct.id}`);
+
+  await page.getByTestId("call-share").click();
+  await expectLive(page);
+  await bensPage.getByTestId("call-join").click();
+  await expect(screenOf(bensPage, annasId)).toHaveAttribute("data-size", "large", MEDIA);
+  // The app's question is for microphone and camera alone.
+  expect((await desktopOf(page)).mediaAsked).toBe(0);
+  expect(await usedDevices(page)).toEqual(["video"]);
+
+  // Anna stops it in the system, and shows it again from the call.
+  await picker.stop();
+  await expect(screenOf(bensPage, annasId)).toHaveCount(0, MEDIA);
+  await expect(page.getByTestId("call-screen")).toHaveAttribute("data-on", "false");
+  await page.getByTestId("call-screen").click();
+  await expect(screenOf(bensPage, annasId)).toBeVisible(MEDIA);
+  expect(await picker.asked()).toBe(2);
+
+  // The page of a closed window goes on: it shows the screen no longer and leaves.
+  allowAbruptLeave(guard);
+  await deliver(page, { type: "closed" });
+  await expect(page.getByTestId("call-stage")).toHaveCount(0);
+  await expect.poll(() => usedDevices(page)).toEqual([]);
+  await expect(screenOf(bensPage, annasId)).toHaveCount(0, MEDIA);
+  await expect(tileOf(bensPage, annasId)).toHaveCount(0, MEDIA);
+
+  // A screen chosen only after the window was closed is sent to nobody.
+  const asked = askedForCalls(page);
+  await picker.hold();
+  await page.getByTestId("call-share").click();
+  await expect.poll(picker.asked).toBe(3);
+  await deliver(page, { type: "closed" });
+  await picker.answer("screen");
+  await expect.poll(() => usedDevices(page)).toEqual([]);
+  await expect(page.getByTestId("call-stage")).toHaveCount(0);
+  expect(asked).toEqual([]);
 });
 
 test("whoever shares while a call runs comes into it without a microphone, and as a third one watches", async ({

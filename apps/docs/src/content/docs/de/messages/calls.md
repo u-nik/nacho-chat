@@ -19,7 +19,7 @@ Du kommst mit eingeschaltetem Mikrofon und ausgeschalteter Kamera dazu. In einer
 So zeigst du etwas, ohne jemanden anzurufen:
 
 1. Öffne die Unterhaltung und klick auf **Bildschirm teilen**, neben dem Hörer in der Kopfzeile.
-2. Wähle im Browser ein Fenster, einen Tab oder den ganzen Bildschirm. Brichst du ab, hat nichts angefangen.
+2. Wähle im Browser ein Fenster, einen Tab oder den ganzen Bildschirm; in der Desktop-App fragt macOS dich nach einem Fenster oder einem Bildschirm. Brichst du ab, hat nichts angefangen.
 
 Bei den anderen klingelt nichts. Sie sehen „Geteilter Bildschirm“ über dem Verlauf und einen Eintrag darin, und ein Klick auf **Ansehen** zeigt ihnen deinen Bildschirm. Sie kommen ohne Mikrofon und Kamera dazu.
 
@@ -62,7 +62,7 @@ Für alle endet der Anruf, wenn die letzte Person gegangen ist. Im Verlauf steht
 
 - Kein Ton: Wähle **Ton einschalten**, wenn der Knopf da ist; manche Browser warten auf einen Klick.
 - Mikrofon oder Kamera fehlt: Erlaube beides für die Adresse von Nacho in den Einstellungen des Browsers und wähle dann das richtige Gerät unter **Geräte wählen**. In der Desktop-App erlaubst du beides Nacho in den Datenschutzeinstellungen des Systems.
-- Der Ton eines geteilten Bildschirms fehlt: Nur manche Browser können den Ton des ganzen Computers ohne die Stimmen des Anrufs teilen. In den anderen teilst du einen Tab und schaltest seinen Ton ein, wenn der Browser fragt, was du teilen willst.
+- Der Ton eines geteilten Bildschirms fehlt: Nur manche Browser können den Ton des ganzen Computers ohne die Stimmen des Anrufs teilen. In den anderen teilst du einen Tab und schaltest seinen Ton ein, wenn der Browser fragt, was du teilen willst. Die Desktop-App teilt keinen Ton.
 - Kein Hörer in der Kopfzeile: Deine Installation bietet keine Anrufe an, du benutzt die Desktop-App unter Windows oder Linux oder unter macOS eine [alte Version](../start/apps.md#updates) davon, der Channel ist archiviert oder [mit einem anderen Space geteilt](../channels/shared-channels.md), dort dürfen [nur bestimmte Personen schreiben](../channels/manage.md#nur-bestimmte-personen-schreiben-lassen) und noch niemand hat einen Anruf gestartet, oder es ist dein [Chat mit dir selbst](../channels/direct-messages.md#dein-chat-mit-dir-selbst).
 
 ## Grenzen
@@ -70,4 +70,4 @@ Für alle endet der Anruf, wenn die letzte Person gegangen ist. Im Verlauf steht
 - Ein Anruf je Unterhaltung zur selben Zeit.
 - Bis zu 50 Personen in einem Anruf; eine Installation kann einen anderen Wert festlegen.
 - Zwei geteilte Bildschirme gleichzeitig in einem Anruf.
-- Die Desktop-App bietet Anrufe unter macOS; du siehst dort geteilte Bildschirme, teilst aber keinen eigenen. Unter Windows und Linux nimmst du den Browser.
+- Die Desktop-App bietet Anrufe unter macOS und ab macOS 15 auch das [Teilen deines Bildschirms](../start/apps.md#den-bildschirm-unter-macos-teilen). Unter Windows und Linux nimmst du den Browser.
