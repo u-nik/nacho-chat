@@ -33,7 +33,7 @@ Choose **Acknowledge** at the message. Nobody is notified of it.
 
 If you clicked by mistake, choose the button again within five minutes. After that, your acknowledgement stays.
 
-Only the click counts. Nacho does not show anybody whether you have read a message, and acknowledging does not mark anything as read.
+Only the click counts: reading a message does not acknowledge it, and acknowledging does not mark anything as read. In a direct message, the author can also [see that you have seen it](../channels/direct-messages.md#see-who-has-seen-your-message), whether you acknowledge it or not.
 
 ## See who has acknowledged
 

@@ -368,6 +368,15 @@ where space_id = @space_id
   and conversation_id = @conversation_id
   and member_id = @member_id;
 
+-- name: AdvanceLastReadSeq :one
+-- The member had the conversation up to this message in view; whoever has read further by now keeps that.
+update conversation_members
+set last_read_seq = greatest(last_read_seq, @last_read_seq::bigint)
+where space_id = @space_id
+  and conversation_id = @conversation_id
+  and member_id = @member_id
+returning last_read_seq;
+
 -- name: ListReadPositions :many
 -- How far the member has read the conversations they belong to, and how far these reach: all of the Space, or with
 -- conversation_ids those of them that are among these. Everybody is past what stood up to expired_seq.

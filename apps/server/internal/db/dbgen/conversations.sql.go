@@ -84,6 +84,35 @@ func (q *Queries) AdjustConversationMemberCount(ctx context.Context, arg AdjustC
 	return err
 }
 
+const advanceLastReadSeq = `-- name: AdvanceLastReadSeq :one
+update conversation_members
+set last_read_seq = greatest(last_read_seq, $1::bigint)
+where space_id = $2
+  and conversation_id = $3
+  and member_id = $4
+returning last_read_seq
+`
+
+type AdvanceLastReadSeqParams struct {
+	LastReadSeq    int64
+	SpaceID        uuid.UUID
+	ConversationID uuid.UUID
+	MemberID       uuid.UUID
+}
+
+// The member had the conversation up to this message in view; whoever has read further by now keeps that.
+func (q *Queries) AdvanceLastReadSeq(ctx context.Context, arg AdvanceLastReadSeqParams) (int64, error) {
+	row := q.db.QueryRow(ctx, advanceLastReadSeq,
+		arg.LastReadSeq,
+		arg.SpaceID,
+		arg.ConversationID,
+		arg.MemberID,
+	)
+	var last_read_seq int64
+	err := row.Scan(&last_read_seq)
+	return last_read_seq, err
+}
+
 const countActiveMembersIn = `-- name: CountActiveMembersIn :one
 select count(*)
 from memberships

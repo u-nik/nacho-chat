@@ -4,6 +4,11 @@ export interface ReadingFacts {
   lastReadSeq: number | null;
   // The highest loaded sequence number: whoever sees the end has read up to it.
   lastLoadedSeq: number;
+  // Up to where the server has noted that the person has seen a direct message, which its authors learn (specification
+  // 3.13); null where nobody learns it.
+  lastSeenSeq: number | null;
+  // The newest loaded message of somebody else; 0 without one.
+  lastOthersSeq: number;
   // The history is in position, its bottom end is visible, and the window is visible and focused.
   watching: boolean;
   // Something is marked as unread: the read state stays put until the person reads on.
@@ -18,15 +23,21 @@ export interface ReadingFacts {
 
 // Whether the read state is due to be reported now: only forwards, and never alongside one's own message. Whoever sends
 // has read up to that point; a report with the earlier state that the server processes afterwards would set it back
-// behind the person's own message.
+// behind the person's own message. What was marked as read by hand, or by an own message, is reported once more when it
+// is in view: only that says that it was seen.
 export function readReportDue(facts: ReadingFacts): boolean {
+  if (facts.lastReadSeq === null) {
+    return false;
+  }
+  const unread = facts.lastLoadedSeq > facts.lastReadSeq;
+  const unseen =
+    facts.lastSeenSeq !== null && facts.lastOthersSeq > facts.lastSeenSeq && facts.lastLoadedSeq >= facts.lastReadSeq;
   return (
-    facts.lastReadSeq !== null &&
+    (unread || unseen) &&
     facts.watching &&
     !facts.held &&
     !facts.reporting &&
     !facts.sending &&
-    facts.lastLoadedSeq > facts.lastReadSeq &&
     facts.lastLoadedSeq !== facts.failedSeq
   );
 }

@@ -41,6 +41,7 @@ import {
   applyMessage,
   applyPinCount,
   applyReadState,
+  applySeen,
   cachesMember,
   forgetList,
   markFetchesStale,
@@ -489,6 +490,9 @@ export function applyEvent(queryClient: QueryClient, event: RealtimeEvent): void
       return;
     case "read.updated":
       applyReadState(queryClient, event.spaceId, event.conversationId, event.lastReadSeq, event.mentionCount);
+      return;
+    case "seen.updated":
+      applySeen(queryClient, event.spaceId, event.conversationId, event.memberId, event.lastSeenSeq);
       return;
     case "messages.expired":
       if (isMemberOf(queryClient, event.spaceId)) {

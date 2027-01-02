@@ -202,6 +202,9 @@ takes: no history, nothing the code says at first glance, nothing the specificat
   `src/components/message/use-history-visible.ts` is the one place that decides it (window visible and in the
   foreground, no layer open, not covered by a thread in the narrow layout through `CoveredContext`). A view that reports
   read state asks it, not `document.visibilityState`.
+- `inView` in a report of the read state says that the person had the messages in front of them, and the author of a
+  direct message learns it (`docs/specification.md` 3.13). Only `use-read-state.ts` sends it: marking as read, in a menu
+  or from a notification (`public/sw.js`), never does. Where the marks stand is decided in `src/lib/seen.ts`.
 
 ## Self-deleting messages
 

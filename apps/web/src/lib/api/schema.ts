@@ -3598,7 +3598,9 @@ export interface paths {
          * Set the read state
          * @description `lastReadSeq` is the sequence number of the last read message. A smaller value than before marks the
          *     messages after it as unread again. The state applies to all devices of the member. Whoever does not
-         *     belong to the conversation has none (`forbidden` for a public channel).
+         *     belong to the conversation has none (`forbidden` for a public channel). With `inView`, the authors of a direct
+         *     message learn that it was seen (`seen.updated`), and the read state only goes forward: what another device
+         *     has read beyond it stays read.
          */
         put: operations["putReadState"];
         post?: never;
@@ -6011,6 +6013,12 @@ export interface components {
              *     earlier release; a client then does not offer the setting.
              */
             showLocalTime?: boolean;
+            /**
+             * @description Whether others learn that the person has seen their direct messages, and the person that others have seen theirs
+             *     (`ConversationMembership.seen`), in all Spaces. On for a new account. Missing in the answers of a pod of an
+             *     earlier release; a client then does not offer the setting.
+             */
+            showSeen?: boolean;
             workingHours?: components["schemas"]["WorkingHours"];
             /**
              * Format: date-time
@@ -6174,6 +6182,11 @@ export interface components {
             timeZoneChosen?: boolean;
             /** @description Whether others see the local time of the account (`Account.showLocalTime`). */
             showLocalTime?: boolean;
+            /**
+             * @description Whether the person shows and sees who has seen a direct message (`Account.showSeen`). Switched off, it takes
+             *     effect at once, also for what was seen before, and what was stored about it is deleted.
+             */
+            showSeen?: boolean;
             workingHours?: components["schemas"]["WorkingHoursUpdate"];
             /**
              * Format: date-time
@@ -6507,6 +6520,13 @@ export interface components {
              */
             linkPreviews: boolean;
             /**
+             * @description Direct messages show their author who has seen them (`ConversationMembership.seen`), as far as the people in
+             *     them share it. On by default. Switched off, it takes effect at once for everybody, also for what was seen
+             *     before, and what was stored about it is deleted. Missing in the answers of a pod of an earlier release; a client
+             *     then takes it as on.
+             */
+            showSeen: boolean;
+            /**
              * @description People may send messages that delete themselves (`MessageCreate.selfDeleting`). Off by default; only owners
              *     change it. Switched off, nobody sends another one, and those that exist run out. Missing in the answers of a
              *     pod of an earlier release; a client then takes it as off.
@@ -6531,6 +6551,7 @@ export interface components {
             guestsMayMentionChannel?: boolean;
             invitationLinksEnabled?: boolean;
             linkPreviews?: boolean;
+            showSeen?: boolean;
             /**
              * @description After a change, the server rebuilds the search index of the Space in the background; until it is
              *     done, the search finds older messages only under the word forms that both languages treat the
@@ -6634,6 +6655,8 @@ export interface components {
             timeZoneChosen: boolean;
             /** @description Whether others in the Spaces of the account see its local time. */
             showLocalTime: boolean;
+            /** @description Whether the account shows and sees who has seen a direct message. */
+            showSeen: boolean;
             workingHours: components["schemas"]["WorkingHours"];
             /**
              * Format: date-time
@@ -7035,6 +7058,12 @@ export interface components {
             namedPoster?: boolean;
             /** @description Whether the account marked the conversation as a favorite. Missing in a file of a pod of an earlier release. */
             favorite?: boolean;
+            /**
+             * Format: int64
+             * @description Only in a direct message: up to which message the account has seen it, as far as this is stored for others to
+             *     learn (`Account.showSeen`); otherwise 0. Missing in a file of a pod of an earlier release.
+             */
+            lastSeenSeq?: number;
         };
         ExportedOwnReaction: {
             /** Format: uuid */
@@ -9608,6 +9637,44 @@ export interface components {
              *     answers of a pod of an earlier release; a client then offers no star.
              */
             favorite?: boolean;
+            seen?: components["schemas"]["ConversationSeen"];
+        };
+        /**
+         * @description What has been seen in a direct message (specification 3.13). Missing wherever nobody learns of it: in channels, in the
+         *     chat with oneself, where the other participants are only bots or somebody belongs to another Space, while the member
+         *     (`Account.showSeen`) or the Space (`SpaceSettings.showSeen`) has it switched off, and in what a connected application
+         *     or a bot reads. Changes come with `seen.updated`.
+         */
+        ConversationSeen: {
+            /**
+             * Format: int64
+             * @description Up to which message the member has seen the conversation (`ReadStateUpdate.inView`); 0 if nothing yet. It never
+             *     goes back, unlike the read state. The client reports again what was in view beyond it.
+             */
+            lastSeenSeq: number;
+            /**
+             * @description Which of the member's own messages the others have seen. Whoever has seen none or does not share it is missing,
+             *     without saying which of the two.
+             */
+            others: components["schemas"]["SeenBy"][];
+            /**
+             * @description Only in a group: whether all the others who are active share what they have seen. If not, no message counts as seen by
+             *     everybody, and the answer does not say who does not share it; where all but one are in `others`, it can only be
+             *     that one. Where only one other person is active, the field is missing: it
+             *     would name them.
+             */
+            everybodyShares?: boolean;
+        };
+        SeenBy: {
+            /** Format: uuid */
+            memberId: string;
+            /**
+             * Format: int64
+             * @description The newest message of the requesting member that this member has seen, by its place in the history
+             *     (`Message.seq`, or `Message.conversationPlace.seq` of a reply that was also sent there); with it, all
+             *     earlier ones. That they have seen a message of somebody else, only its author learns.
+             */
+            lastSeenSeq: number;
         };
         Conversation: {
             /** Format: uuid */
@@ -10033,6 +10100,13 @@ export interface components {
              * @description At most `lastSeq` of the conversation.
              */
             lastReadSeq: number;
+            /**
+             * @description The messages up to `lastReadSeq` were in view, in a window that is visible and in the foreground. Only then do
+             *     they count as seen in a direct message (`ConversationMembership.seen`), and stay so. Without the field, or with
+             *     `false`, only the read state changes, such as when somebody marks a conversation as read. Where nobody learns what
+             *     was seen, it only keeps the read state of the conversation from going back. Without effect in a thread.
+             */
+            inView?: boolean;
         };
         ReadState: {
             /** Format: int64 */
@@ -11856,6 +11930,8 @@ export interface components {
          *     channel. If a member changes how much they want to hear from the conversation
          *     (`putNotificationLevel`), or marks it as a favorite or no longer does (`putFavorite`, `deleteFavorite`), the
          *     event goes only to this member, on all devices.
+         *     It also goes to single members of a direct message when somebody in it begins or ceases to show what they have seen
+         *     (`AccountUpdate.showSeen`), as far as that changes `ConversationMembership.seen` for them.
          */
         ConversationChangedEvent: {
             /** @enum {string} */
@@ -12075,6 +12151,28 @@ export interface components {
             lastReadSeq: number;
             /** Format: int64 */
             mentionCount?: number;
+        };
+        /**
+         * @description Another participant of a direct message has seen messages of the member (specification 3.13). Goes only to the member
+         *     who wrote them, and only while both show each other what they have seen: nobody else in a group hears of it.
+         *     `lastSeenSeq` is the newest of the member's messages among those seen now (`SeenBy.lastSeenSeq`). The number only
+         *     grows, so that a later event never takes anything back; when somebody switches it off, `conversation.changed` tells
+         *     the member to reload the conversation.
+         */
+        SeenEvent: {
+            /** @enum {string} */
+            type: "seen.updated";
+            /** Format: uuid */
+            spaceId: string;
+            /** Format: uuid */
+            conversationId: string;
+            /**
+             * Format: uuid
+             * @description Who has seen them.
+             */
+            memberId: string;
+            /** Format: int64 */
+            lastSeenSeq: number;
         };
         /**
          * @description Something about the Space has changed: name, icon, settings, one of its roles or its deletion (`space.changed`), or its

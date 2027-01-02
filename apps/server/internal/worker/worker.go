@@ -500,6 +500,9 @@ func jobsOf(pool *pgxpool.Pool, deps Dependencies) (*jobSet, error) {
 	if err := add(set, chat.NewSearchSweepWorker(chatService)); err != nil {
 		return nil, err
 	}
+	if err := add(set, chat.NewSeenForgetWorker(chatService)); err != nil {
+		return nil, err
+	}
 	if err := add(set, chat.NewSearchWriteWorker(chatService)); err != nil {
 		return nil, err
 	}

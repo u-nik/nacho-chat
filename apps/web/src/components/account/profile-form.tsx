@@ -106,18 +106,27 @@ export function ProfileForm() {
           />
         </ul>
       </fieldset>
-      {/* A pod of an earlier release does not know the setting. */}
+      {/* A pod of an earlier release does not know the settings. */}
       {account.showLocalTime !== undefined && (
-        <fieldset disabled={busy} className="flex flex-col gap-2" data-testid="profile-card-settings">
-          <legend className="pb-1 text-label">{texts.card.title}</legend>
+        <fieldset disabled={busy} className="flex flex-col gap-2" data-testid="profile-shown">
+          <legend className="pb-1 text-label">{texts.shown.title}</legend>
           <ul className="flex flex-col divide-y divide-border rounded-surface border border-border">
             <SettingSwitch
-              label={texts.card.localTime}
-              hint={texts.card.localTimeHint}
+              label={texts.shown.localTime}
+              hint={texts.shown.localTimeHint}
               checked={form.draft.showLocalTime}
               onCheckedChange={(next) => form.setField("showLocalTime", next)}
               testId="profile-show-local-time"
             />
+            {account.showSeen !== undefined && (
+              <SettingSwitch
+                label={texts.shown.seen}
+                hint={texts.shown.seenHint}
+                checked={form.draft.showSeen}
+                onCheckedChange={(next) => form.setField("showSeen", next)}
+                testId="profile-show-seen"
+              />
+            )}
           </ul>
         </fieldset>
       )}

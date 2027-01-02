@@ -8,6 +8,7 @@ import { isChannel } from "@/lib/conversations";
 import type { OutgoingRow } from "@/lib/messages";
 import type { OutgoingMessage as OutgoingEntry } from "@/lib/outbox";
 import { isMarked } from "@/lib/priority";
+import { cn } from "@/lib/utils";
 import { type Messages, useMessages } from "@/messages";
 import type { Conversation, Space } from "@/types";
 import { AcknowledgementRequest } from "./acknowledgement-request";
@@ -21,6 +22,9 @@ interface OutgoingMessageProps {
   conversation: Conversation;
   // Name and picture under which the person appears in the Space.
   author: { name: string; avatarUrl: string | null };
+  // The history shows who has seen the person's own messages: the text keeps clear of that mark, which comes once the
+  // server has the message (MessageRow).
+  marked: boolean;
   onRetry: (entry: OutgoingEntry) => void;
   onDiscard: (entry: OutgoingEntry) => void;
 }
@@ -43,7 +47,15 @@ function selfDeletingRefusal(
 
 // A message that the server has not confirmed yet: "sending …" stands where its time will be. If sending fails, it
 // stays: with the reason below it, a retry and the option to discard it.
-export function OutgoingMessage({ row, space, conversation, author, onRetry, onDiscard }: OutgoingMessageProps) {
+export function OutgoingMessage({
+  row,
+  space,
+  conversation,
+  author,
+  marked,
+  onRetry,
+  onDiscard,
+}: OutgoingMessageProps) {
   const messages = useMessages();
   const texts = messages.message;
   const { entry, grouped } = row;
@@ -56,7 +68,7 @@ export function OutgoingMessage({ row, space, conversation, author, onRetry, onD
   const member = { id: space.membership.memberId, name: author.name, avatarUrl: author.avatarUrl };
   return (
     <div
-      className="flex gap-3 px-4 py-1 data-[grouped=false]:pt-3 md:px-6"
+      className={cn("flex gap-3 px-4 py-1 data-[grouped=false]:pt-3 md:px-6", marked && "max-md:pr-6")}
       data-testid="outgoing-message"
       data-client-id={entry.clientId}
       data-status={entry.status}

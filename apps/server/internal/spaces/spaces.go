@@ -220,6 +220,7 @@ func (s *Service) Get(ctx context.Context, actor Actor, spaceID uuid.UUID) (open
 const (
 	searchLanguageSetting = "settings.searchLanguage"
 	connectAppsSetting    = "settings.membersMayConnectApps"
+	showSeenSetting       = "settings.showSeen"
 	selfDeletingSetting   = "settings.selfDeletingMessages"
 )
 
@@ -250,6 +251,7 @@ func changedFields(space dbgen.Space, update dbgen.UpdateSpaceParams) []string {
 		{connectAppsSetting, update.MembersMayConnectApps, space.MembersMayConnectApps},
 		{"settings.invitationLinksEnabled", update.InvitationLinksEnabled, space.InvitationLinksEnabled},
 		{"settings.linkPreviews", update.LinkPreviews, space.LinkPreviews},
+		{showSeenSetting, update.ShowSeen, space.ShowSeen},
 		{selfDeletingSetting, update.SelfDeletingMessages, space.SelfDeletingMessages},
 	} {
 		if setting.next != nil && *setting.next != setting.current {
@@ -282,6 +284,7 @@ func (s *Service) Update(ctx context.Context, actor Actor, spaceID uuid.UUID, if
 		update.MembersMayConnectApps = body.Settings.MembersMayConnectApps
 		update.InvitationLinksEnabled = body.Settings.InvitationLinksEnabled
 		update.LinkPreviews = body.Settings.LinkPreviews
+		update.ShowSeen = body.Settings.ShowSeen
 		update.SelfDeletingMessages = body.Settings.SelfDeletingMessages
 		if language := body.Settings.SearchLanguage; language != nil {
 			if !language.Valid() {
@@ -345,9 +348,14 @@ func (s *Service) Update(ctx context.Context, actor Actor, spaceID uuid.UUID, if
 		if err != nil {
 			return err
 		}
+		change := chat.Change{Tx: scope.Tx, Queries: scope.Queries, Outbox: scope.Outbox, SpaceID: spaceID, Actor: scope.Member.ID}
 		if slices.Contains(changed, searchLanguageSetting) {
-			change := chat.Change{Tx: scope.Tx, Queries: scope.Queries, Outbox: scope.Outbox, SpaceID: spaceID, Actor: scope.Member.ID}
 			if err := s.channels.SearchLanguageChanged(ctx, change); err != nil {
+				return err
+			}
+		}
+		if slices.Contains(changed, showSeenSetting) {
+			if err := s.channels.ShowSeenChanged(ctx, change, space.ShowSeen); err != nil {
 				return err
 			}
 		}

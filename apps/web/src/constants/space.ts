@@ -8,8 +8,8 @@ type SwitchKey = keyof components["schemas"]["SpaceSettings"];
 // The switch about how people get in. What members and guests may is on the page of their role (constants/roles.ts).
 export const INVITATION_SWITCHES = ["invitationLinksEnabled"] as const satisfies readonly SwitchKey[];
 
-// The switches about what messages show; the form leaves them out where the installation does not offer them.
-export const MESSAGE_SWITCHES = ["linkPreviews"] as const satisfies readonly SwitchKey[];
+// The switches about what messages show; the form leaves out the previews where the installation does not offer them.
+export const MESSAGE_SWITCHES = ["linkPreviews", "showSeen"] as const satisfies readonly SwitchKey[];
 
 // The switch that opens the Space to connected applications; the form leaves it out where the installation has none.
 export const APPLICATION_SWITCHES = ["membersMayConnectApps"] as const satisfies readonly SwitchKey[];

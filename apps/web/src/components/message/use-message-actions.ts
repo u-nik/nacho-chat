@@ -92,6 +92,8 @@ export interface MessageActionHandlers {
   acknowledge: (message: Message) => void;
   // Opens the list of who has acknowledged the message and who has not.
   showAcknowledgements: (message: Message) => void;
+  // Opens the list of who has seen one's own message; null where a mark says all there is, or nobody learns it.
+  showSeen: ((message: Message) => void) | null;
   // Opens what the person's own message said before they edited it.
   showVersions: (message: Message) => void;
   // Opens the form the button of the message stands for.
@@ -147,6 +149,9 @@ interface MessageActions {
   // The message whose acknowledgements are listed in their dialog, or were last; null before any were.
   acknowledgements: DialogOpening | null;
   closeAcknowledgements: () => void;
+  // The place in the history of the message for which the "Seen by" dialog is open.
+  seenOf: number | null;
+  closeSeen: () => void;
   // The message whose earlier texts are open in their dialog, or were last; null before any were.
   versions: DialogOpening | null;
   closeVersions: () => void;
@@ -175,6 +180,8 @@ interface ActionOptions {
   // Whether the person may use `@channel` and `@here` here.
   broadcast: boolean;
   markUnread: ((message: Message) => void) | null;
+  // Whether one's own messages name who has seen them: in a group's history (namesWhoHasSeen).
+  namesSeen: boolean;
   openThread: ((message: Message) => void) | null;
   // The row with the menu has become a placeholder: focus needs a new target.
   onDeleted: () => void;
@@ -189,7 +196,17 @@ interface MessageTarget {
 // The actions on a message. The server decides what is allowed; the response is in the cache at once, and the event for
 // it then changes nothing more.
 export function useMessageActions(options: ActionOptions): MessageActions {
-  const { spaceId, conversationId, ownMemberId, threadRootId, broadcast, markUnread, openThread, onDeleted } = options;
+  const {
+    spaceId,
+    conversationId,
+    ownMemberId,
+    threadRootId,
+    broadcast,
+    markUnread,
+    namesSeen,
+    openThread,
+    onDeleted,
+  } = options;
   const messages = useMessages();
   const queryClient = useQueryClient();
   // The emoji the Space has now: an edit shows theirs as `:name:` and turns the name back on saving.
@@ -198,6 +215,11 @@ export function useMessageActions(options: ActionOptions): MessageActions {
   const [editTurn, setEditTurn] = useState(0);
   const [reactionsOf, setReactionsOf] = useState<{ id: string; emoji: readonly CustomEmojiRef[] } | null>(null);
   const [acknowledgements, setAcknowledgements] = useState<DialogOpening | null>(null);
+  const [seenOf, setSeenOf] = useState<number | null>(null);
+  // Where nobody learns it any more, the dialog closes for good: it does not open by itself when somebody does again.
+  if (seenOf !== null && !namesSeen) {
+    setSeenOf(null);
+  }
   const [versions, setVersions] = useState<DialogOpening | null>(null);
   const [form, setForm] = useState<DialogOpening | null>(null);
   const [forward, setForward] = useState<DialogOpening | null>(null);
@@ -564,6 +586,7 @@ export function useMessageActions(options: ActionOptions): MessageActions {
         }
       },
       showAcknowledgements: (message) => setAcknowledgements((current) => opened(current, message)),
+      showSeen: namesSeen ? (message) => setSeenOf(message.seq) : null,
       showVersions: (message) => setVersions((current) => opened(current, message)),
       openForm: (message) => setForm((current) => opened(current, message)),
       forward: (message) => setForward((current) => opened(current, message)),
@@ -605,6 +628,7 @@ export function useMessageActions(options: ActionOptions): MessageActions {
     conversationId,
     ownMemberId,
     markUnread,
+    namesSeen,
     openThread,
     update,
     erase,
@@ -645,6 +669,8 @@ export function useMessageActions(options: ActionOptions): MessageActions {
     closeReactions: () => setReactionsOf(null),
     acknowledgements,
     closeAcknowledgements: () => setAcknowledgements(closed),
+    seenOf,
+    closeSeen: () => setSeenOf(null),
     versions,
     closeVersions: () => setVersions(closed),
     form,

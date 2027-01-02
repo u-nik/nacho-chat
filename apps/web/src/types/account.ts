@@ -41,4 +41,5 @@ export interface ProfileDraft extends Record<string, unknown> {
   hoursFrom: string;
   hoursTo: string;
   showLocalTime: boolean;
+  showSeen: boolean;
 }

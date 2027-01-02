@@ -13,6 +13,7 @@ export type RealtimeEvent =
   | Schemas["ConversationsChangedEvent"]
   | Schemas["ConversationLinksChangedEvent"]
   | Schemas["ReadStateEvent"]
+  | Schemas["SeenEvent"]
   | Schemas["MessagesExpiredEvent"]
   | Schemas["ThreadsChangedEvent"]
   | Schemas["SpaceChangedEvent"]
@@ -627,6 +628,10 @@ function parseFields(record: Fields): RealtimeEvent | null {
       const read = { type, spaceId, conversationId, lastReadSeq: record.lastReadSeq } as const;
       return isSeq(record.mentionCount, 0) ? { ...read, mentionCount: record.mentionCount } : read;
     }
+    case "seen.updated":
+      return isId(spaceId) && isId(conversationId) && isId(record.memberId) && isSeq(record.lastSeenSeq, 1)
+        ? { type, spaceId, conversationId, memberId: record.memberId, lastSeenSeq: record.lastSeenSeq }
+        : null;
     case "drafts.changed":
       return isId(spaceId) && isId(conversationId)
         ? {
