@@ -93,7 +93,7 @@ func TestChannelNames(t *testing.T) {
 }
 
 func TestTheMainChannelIsNamedInTheLanguageOfTheSpace(t *testing.T) {
-	for language, want := range map[string]string{"de": "allgemein", "en": "general", "": "general", "tlh": "general", "DE": "general"} {
+	for language, want := range map[string]string{"de": "allgemein", "en": "general", "fr": "général", "": "general", "tlh": "general", "DE": "general"} {
 		if got := mainChannelName(language); got != want {
 			t.Errorf("mainChannelName(%q) = %q, want %q", language, got, want)
 		}

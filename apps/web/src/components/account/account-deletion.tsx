@@ -14,7 +14,7 @@ export function AccountDeletion() {
   return (
     <Section title={messages.settings.danger.title} testId="account-deletion">
       <div className="flex flex-wrap items-center justify-between gap-4 rounded-surface border border-danger p-4">
-        <div className="flex min-w-0 flex-1 flex-col gap-1">
+        <div className="flex min-w-0 flex-1 basis-48 flex-col gap-1">
           <p className="text-label">{texts.title}</p>
           <p className="text-caption text-muted">{texts.text}</p>
         </div>

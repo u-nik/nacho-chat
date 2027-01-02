@@ -1,13 +1,27 @@
 import type { Page } from "@playwright/test";
-import { createSpace, expectInSpace, expectShell, openProfile, railItem, signOut, signUp } from "./support/app.ts";
+import {
+  createSpace,
+  expectInSpace,
+  expectShell,
+  openProfile,
+  openView,
+  railItem,
+  type SpaceView,
+  signOut,
+  signUp,
+  spacePath,
+} from "./support/app.ts";
+import { createChannel, sendMessage } from "./support/chat.ts";
 import { expect, test } from "./support/fixtures.ts";
-import { newPerson } from "./support/sign-in.ts";
+import { expectSignInPage, newPerson } from "./support/sign-in.ts";
+import { unique } from "./support/unique.ts";
 
 // The texts of the web client (docs/specification.md 5.12): every language is a chunk of its own, and a browser loads
 // only the one it shows.
-const CHUNK = /\/assets\/(de|en)-[\w-]{8}\.js$/;
+const CHUNK = /\/assets\/(de|en|fr)-[\w-]{8}\.js$/;
 const ENGLISH = /\/assets\/en-[\w-]{8}\.js$/;
 const GERMAN = /\/assets\/de-[\w-]{8}\.js$/;
+const CHANNEL_LIST_PATH = /^\/api\/v1\/spaces\/[^/]+\/channels$/;
 const NOT_LOADED = /dynamically imported module/;
 
 /** Collects the languages whose texts a page asks for. */
@@ -54,9 +68,58 @@ async function chooseEnglish(page: Page): Promise<void> {
   expect((await saved).status()).toBe(200);
 }
 
+const VIEWS: SpaceView[] = [
+  "channels",
+  "members",
+  "groups",
+  "invitations",
+  "roles",
+  "integrations",
+  "workflows",
+  "emoji",
+  "settings",
+  "notifications",
+  "search",
+  "audit-log",
+  "imports",
+];
+
+/** The buttons and links that leave the window, are too small for their text, or lie over the text before them. */
+function cutOff(page: Page): Promise<string[]> {
+  return page.evaluate(() => {
+    const textBefore = (element: Element): DOMRect[] => {
+      const before = element.previousElementSibling;
+      if (before === null || before.matches(".sr-only")) {
+        return [];
+      }
+      const range = document.createRange();
+      range.selectNodeContents(before);
+      return [...range.getClientRects()];
+    };
+    return [...document.querySelectorAll<HTMLElement>("button, a")]
+      .filter((element) => element.checkVisibility() && element.closest(".sr-only, [aria-hidden=true]") === null)
+      .filter((element) => {
+        const box = element.getBoundingClientRect();
+        const covers = textBefore(element).some(
+          (text) =>
+            text.left < box.right - 1 &&
+            text.right > box.left + 1 &&
+            text.top < box.bottom - 1 &&
+            text.bottom > box.top + 1,
+        );
+        const leaves = box.left < -0.5 || box.right > document.documentElement.clientWidth + 0.5;
+        const overflows =
+          getComputedStyle(element).display !== "inline" && element.scrollWidth > element.clientWidth + 1;
+        return leaves || overflows || covers;
+      })
+      .map((element) => `${element.dataset.testid ?? element.tagName}: ${element.textContent}`);
+  });
+}
+
 for (const { locale, language } of [
   { locale: "de-DE", language: "de" },
   { locale: "en-GB", language: "en" },
+  { locale: "fr-CA", language: "fr" },
 ]) {
   test.describe(`a browser in ${locale}`, () => {
     test.use({ locale });
@@ -70,6 +133,96 @@ for (const { locale, language } of [
     });
   });
 }
+
+test.describe("a browser in French", () => {
+  test.use({ locale: "fr-FR" });
+
+  test("signs in and works in French without choosing it anywhere", async ({ page, guard }) => {
+    guard.allowSignedOut();
+    const heading = page.getByRole("heading", { level: 1 });
+    await page.goto("/");
+    await expectSignInPage(page);
+    await expect(page.getByRole("document")).toHaveAttribute("lang", "fr");
+    await expect(heading).toHaveText("Se connecter");
+
+    const person = newPerson();
+    await signUp(page, person);
+    await expect(heading).toHaveText(`Bienvenue, ${person.name}`);
+    const space = await createSpace(page);
+    await expect(page.getByRole("document")).toHaveAttribute("lang", "fr");
+    // The server names the first channel in the language of the request.
+    await expect(page.getByTestId("conversation-name")).toHaveText("général");
+
+    // The days in the history begin a line: French writes them small elsewhere.
+    await sendMessage(page, "Bonjour");
+    await expect(page.getByTestId("day-divider")).toHaveText("Aujourd’hui");
+
+    await openProfile(page);
+    const languages = page.getByTestId("profile-locale");
+    await expect(languages).toHaveValue("auto");
+    await expect(languages.getByRole("option")).toHaveText(["Comme le navigateur", "Deutsch", "English", "Français"]);
+    await railItem(page, space.slug).click();
+    await expectInSpace(page, space);
+  });
+
+  test("counts with the singular for 0 and 1, and separates thousands", async ({ page }) => {
+    await signUp(page, newPerson());
+    const space = await createSpace(page);
+    for (const name of ["deux", "trois", "quatre"]) {
+      await createChannel(page, space, `${name}-${unique()}`);
+    }
+    const counts = [0, 1, 2, 1000];
+    await page.route(
+      (url) => CHANNEL_LIST_PATH.test(url.pathname),
+      async (route) => {
+        const response = await route.fetch();
+        const list = (await response.json()) as { items: { memberCount: number }[] };
+        const items = list.items.map((channel, index) => ({ ...channel, memberCount: counts[index] ?? 0 }));
+        await route.fulfill({ response, json: { ...list, items } });
+      },
+    );
+    await openView(page, "channels");
+    await expect(page.getByTestId("channel-row-members")).toHaveText([
+      "0 membre",
+      "1 membre",
+      "2 membres",
+      "1 000 membres",
+    ]);
+  });
+
+  test("cuts no button off in a window of 320 px", async ({ page, guard }) => {
+    guard.allowSignedOut();
+    test.slow();
+    const narrow = { width: 320, height: 640 };
+    const wide = page.viewportSize() ?? { width: 1280, height: 720 };
+    await page.setViewportSize(narrow);
+    await page.goto("/");
+    await expectSignInPage(page);
+    await expect.poll(() => cutOff(page)).toEqual([]);
+    await page.goto("/auth/register");
+    // The captcha brings texts of its own.
+    await expect(page.getByTestId("captcha")).toContainText("Protégé par ALTCHA");
+    await expect.poll(() => cutOff(page)).toEqual([]);
+
+    await page.setViewportSize(wide);
+    await signUp(page, newPerson());
+    const space = await createSpace(page);
+    await sendMessage(page, "Bonjour");
+    await page.setViewportSize(narrow);
+    await expect.poll(() => cutOff(page)).toEqual([]);
+    for (const view of VIEWS) {
+      await page.goto(spacePath(space.slug, view));
+      await expect(page.getByTestId(view)).toBeVisible();
+      // What the view shows is there, not only the view.
+      await page.waitForLoadState("networkidle");
+      await expect.poll(() => cutOff(page), { message: view }).toEqual([]);
+    }
+    await page.goto("/account");
+    await expect(page.getByTestId("account-deletion")).toBeVisible();
+    await page.waitForLoadState("networkidle");
+    await expect.poll(() => cutOff(page)).toEqual([]);
+  });
+});
 
 test("another language in the profile appears without a reload, as soon as its texts are there", async ({ page }) => {
   await signUp(page, newPerson());

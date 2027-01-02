@@ -10766,7 +10766,7 @@ components:
         the data it belongs to and returns it as `If-Match`.
     Locale:
       type: string
-      enum: [auto, de, en]
+      enum: [auto, de, en, fr]
       description: Language of the interface and the emails; `auto` follows the browser.
     EmojiSkinTone:
       type: string

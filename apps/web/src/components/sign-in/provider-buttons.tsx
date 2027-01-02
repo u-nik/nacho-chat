@@ -1,6 +1,7 @@
 import { buttonVariants } from "@/components/ui/button";
 import { providerLoginHref } from "@/lib/auth";
 import { publicConfig } from "@/lib/public-config";
+import { cn } from "@/lib/utils";
 import { useMessages } from "@/messages";
 
 interface ProviderButtonsProps {
@@ -28,7 +29,7 @@ export function ProviderButtons({ returnTo, divided, only, onLeave }: ProviderBu
           key={provider.id}
           href={providerLoginHref(provider.id, returnTo)}
           onClick={onLeave}
-          className={buttonVariants({ variant: "secondary" })}
+          className={cn(buttonVariants({ variant: "secondary" }), "h-auto min-h-10 whitespace-normal py-2 text-center")}
           data-testid={`provider-${provider.id}`}
         >
           {texts.continueWith({ name: provider.name })}

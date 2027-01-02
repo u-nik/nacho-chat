@@ -384,16 +384,21 @@ async function putJSON(path, body) {
   }
 }
 
-// The texts of the worker itself, in the language of the account where the worker has fetched it, otherwise in the
-// browser's first language that the worker has texts for, as in the page: the API writes those of a notification.
+// The texts of the worker itself: the API writes those of a notification.
+const TEXTS = {
+  de: { unknown: "Es gibt Neues für dich.", read: "Als gelesen markieren", join: "Beitreten" },
+  en: { unknown: "There is something new for you.", read: "Mark as read", join: "Join" },
+  fr: { unknown: "Il y a du nouveau pour toi.", read: "Marquer comme lu", join: "Rejoindre" },
+};
+
+// They come in the language of the account where the worker has fetched it, otherwise in the browser's first language
+// that the worker has texts for, as in the page.
 function texts(locale) {
-  const languages = locale === "de" || locale === "en" ? [locale] : (self.navigator.languages ?? []);
+  const languages = Object.hasOwn(TEXTS, locale) ? [locale] : (self.navigator.languages ?? []);
   const chosen = [...languages, self.navigator.language ?? ""]
     .map((language) => String(language).toLowerCase().split("-")[0])
-    .find((base) => base === "de" || base === "en");
-  return chosen === "de"
-    ? { unknown: "Es gibt Neues für dich.", read: "Als gelesen markieren", join: "Beitreten" }
-    : { unknown: "There is something new for you.", read: "Mark as read", join: "Join" };
+    .find((base) => Object.hasOwn(TEXTS, base));
+  return TEXTS[chosen ?? "en"];
 }
 
 function isSeq(value) {

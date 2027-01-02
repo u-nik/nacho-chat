@@ -19,7 +19,8 @@ func TestInvitationMailNamesSpaceInviterLinkAndDeadline(t *testing.T) {
 	for language, want := range map[string][]string{
 		locale.German:  {"Einladung in den Space „Acme“", "Ada lädt dich", data.Link, "05.03.2027"},
 		locale.English: {"Invitation to the space “Acme”", "Ada invites you", data.Link, "5 March 2027"},
-		"fr":           {"Invitation to the space “Acme”"},
+		locale.French:  {"Invitation dans le space «\u00a0Acme\u00a0»", "Ada t’invite", "Accepter l’invitation\u00a0:\n" + data.Link, "5 mars 2027"},
+		"tlh":          {"Invitation to the space “Acme”"},
 	} {
 		message := invitationMail(language, "bob@example.com", data)
 		if message.To != "bob@example.com" {

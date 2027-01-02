@@ -1,5 +1,5 @@
 // Those the server knows as well (docs/specification.md 3.16): the API description names them.
-export const LOCALES = ["de", "en"] as const;
+export const LOCALES = ["de", "en", "fr"] as const;
 export type Locale = (typeof LOCALES)[number];
 
 const FALLBACK: Locale = "en";

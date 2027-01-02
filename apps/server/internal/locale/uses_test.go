@@ -90,18 +90,18 @@ func TestTheCodeAndTheTextsKnowEachOther(t *testing.T) {
 // written in two languages only (docs/specification.md 3.25).
 func TestNothingElseKnowsOneLanguage(t *testing.T) {
 	eachFile(t, func(positions *token.FileSet, path string, file *ast.File) {
-		if path == "internal/locale/locale.go" || path == "internal/workflows/templates.go" {
+		if strings.HasPrefix(path, "internal/locale/") || path == "internal/workflows/templates.go" {
 			return
 		}
 		ast.Inspect(file, func(node ast.Node) bool {
 			switch n := node.(type) {
 			case *ast.SelectorExpr:
-				if from, ok := n.X.(*ast.Ident); ok && from.Name == "locale" && n.Sel.Name == "German" {
-					t.Errorf("%s: names German; what the server says belongs into internal/locale/messages", positions.Position(n.Pos()))
+				if from, ok := n.X.(*ast.Ident); ok && from.Name == "locale" && (n.Sel.Name == "German" || n.Sel.Name == "French") {
+					t.Errorf("%s: names a language; what the server says belongs into internal/locale/messages", positions.Position(n.Pos()))
 				}
 			case *ast.BasicLit:
-				if n.Kind == token.STRING && unquoted(n) == German {
-					t.Errorf("%s: names German; what the server says belongs into internal/locale/messages", positions.Position(n.Pos()))
+				if name := unquoted(n); n.Kind == token.STRING && name != Fallback && slices.Contains(Languages, name) {
+					t.Errorf("%s: names a language; what the server says belongs into internal/locale/messages", positions.Position(n.Pos()))
 				}
 			}
 			return true

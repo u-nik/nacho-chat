@@ -99,6 +99,12 @@ function startOfDay(date: Date): number {
   return new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
 }
 
+// Text that begins a line of its own. Many languages write the names of days small ("lundi 4 mars"), and Intl does not
+// know where they stand.
+export function atLineStart(locale: string, text: string): string {
+  return text.charAt(0).toLocaleUpperCase(locale) + text.slice(1);
+}
+
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 // The day above the messages: "today" and "yesterday" in words, otherwise the date with weekday; the year only if it is
@@ -110,8 +116,7 @@ export function formatDay(locale: string, iso: string, now: Date): string {
   }
   const daysAgo = Math.round((startOfDay(now) - startOfDay(date)) / DAY_MS);
   if (daysAgo === 0 || daysAgo === 1) {
-    const relative = new Intl.RelativeTimeFormat(locale, { numeric: "auto" }).format(-daysAgo, "day");
-    return relative.charAt(0).toLocaleUpperCase(locale) + relative.slice(1);
+    return atLineStart(locale, new Intl.RelativeTimeFormat(locale, { numeric: "auto" }).format(-daysAgo, "day"));
   }
   return new Intl.DateTimeFormat(locale, {
     weekday: "long",

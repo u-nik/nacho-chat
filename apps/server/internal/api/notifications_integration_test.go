@@ -1143,19 +1143,24 @@ func TestWhatStaysUnreadIsSaidByEmail(t *testing.T) {
 
 	// The e-mail is written in the language of the account, and to nobody who has left the space.
 	a.channels(t, bob, object{"email": true})
-	account, _ := a.account(t, bob)
-	if got := a.call(t, bob, http.MethodPatch, "/api/v1/account", object{"locale": "de"}, ifMatch(account.Etag)); got.status != http.StatusOK {
-		t.Fatalf("locale: status %d, body %q", got.status, got.body)
-	}
-	a.say(t, ada, acme, general.Id, mention(bobMember.Id)+" auf Deutsch")
-	a.told(t)
-	a.age(t, acme, "16 minutes")
-	if err := a.digest(t, acme, bobMember.Id); err != nil {
-		t.Fatal(err)
-	}
-	german := a.mails(t, bob.email, 3)[2]
-	if german.Subject != "Ungelesenes im Space „Acme“" || !strings.Contains(german.Body, "– #"+general.Name+": 1 Erwähnung\n") || !strings.Contains(german.HTML, `lang="de"`) {
-		t.Errorf("the German e-mail: %q\n%s", german.Subject, german.Body)
+	for i, one := range []struct{ language, subject, line string }{
+		{"de", "Ungelesenes im Space „Acme“", "– #" + general.Name + ": 1 Erwähnung\n"},
+		{"fr", "Non lu dans le space «\u00a0Acme\u00a0»", "– #" + general.Name + "\u00a0: 1 mention\n"},
+	} {
+		account, _ := a.account(t, bob)
+		if got := a.call(t, bob, http.MethodPatch, "/api/v1/account", object{"locale": one.language}, ifMatch(account.Etag)); got.status != http.StatusOK {
+			t.Fatalf("locale: status %d, body %q", got.status, got.body)
+		}
+		a.say(t, ada, acme, general.Id, mention(bobMember.Id)+" in another language")
+		a.told(t)
+		a.age(t, acme, "16 minutes")
+		if err := a.digest(t, acme, bobMember.Id); err != nil {
+			t.Fatal(err)
+		}
+		letter := a.mails(t, bob.email, 3+i)[2+i]
+		if letter.Subject != one.subject || !strings.Contains(letter.Body, one.line) || !strings.Contains(letter.HTML, `lang="`+one.language+`"`) {
+			t.Errorf("the e-mail in %s: %q\n%s", one.language, letter.Subject, letter.Body)
+		}
 	}
 	a.say(t, ada, acme, general.Id, mention(bobMember.Id)+" goodbye")
 	a.told(t)
@@ -1166,7 +1171,7 @@ func TestWhatStaysUnreadIsSaidByEmail(t *testing.T) {
 	if err := a.digest(t, acme, bobMember.Id); err != nil {
 		t.Fatal(err)
 	}
-	if got := a.outbox.To(bob.email); len(got) != 3 {
+	if got := a.outbox.To(bob.email); len(got) != 4 {
 		t.Errorf("%d e-mails, the last to somebody who was removed from the space", len(got))
 	}
 }

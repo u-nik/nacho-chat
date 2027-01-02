@@ -24,6 +24,8 @@ func TestFromAcceptLanguage(t *testing.T) {
 		"de;q=-1":                                "en",
 		"de;q=NaN":                               "en",
 		" de ; q=0.5 , en ; q=0.4 ":              "de",
+		"fr-CA,fr;q=0.9,en-CA;q=0.8":             "fr",
+		"nl-BE,fr-BE;q=0.8,en;q=0.5":             "fr",
 		"*":                                      "en",
 		"*,de;q=0.5":                             "de",
 		strings.Repeat("tlh,", 16) + "de":        "en",
@@ -69,7 +71,7 @@ func TestResolvePrefersTheSettingOfTheAccount(t *testing.T) {
 // Only what the server writes itself can be chosen, in exactly this spelling: the web client looks for it in a list.
 func TestAnAccountChoosesAmongTheLanguagesOfTheServer(t *testing.T) {
 	for value, want := range map[string]bool{
-		"auto": true, "de": true, "en": true, "": false, "DE": false, "de-AT": false, "tlh": false, "Auto": false,
+		"auto": true, "de": true, "en": true, "fr": true, "": false, "DE": false, "de-AT": false, "tlh": false, "Auto": false,
 	} {
 		if got := locale.IsSetting(value); got != want {
 			t.Errorf("IsSetting(%q) = %t, want %t", value, got, want)

@@ -296,6 +296,17 @@ func TestTheEmailAboutUnreadMessagesCountsAndDoesNotQuote(t *testing.T) {
 	if german.Subject != "Ungelesenes im Space „Acme“" || german.Language != "de" || german.Action.Label != "Zum Space" {
 		t.Errorf("letter = %+v", german)
 	}
+	french := digestLetter("fr", "Acme", "https://nacho.example/s/acme", lines, true)
+	wantFrench := []string{
+		"#general\u00a0: 1 mention", "#general\u00a0: 3 mentions", "#general\u00a0: 1 réponse dans un thread",
+		"#general\u00a0: 2 réponses dans des threads", "Ada\u00a0: 1 message", "#random\u00a0: 12 messages", "et d’autres",
+	}
+	if !slices.Equal(french.List, wantFrench) {
+		t.Errorf("list = %q, want %q", french.List, wantFrench)
+	}
+	if french.Subject != "Non lu dans le space «\u00a0Acme\u00a0»" || french.Language != "fr" || french.Action.Label != "Aller dans le space" {
+		t.Errorf("letter = %+v", french)
+	}
 	if more := digestLetter("en", "Acme", "https://nacho.example/s/acme", lines[:1], true); !slices.Equal(more.List, []string{"#general: 1 mention", "and more"}) {
 		t.Errorf("list with more = %q", more.List)
 	}
@@ -306,6 +317,7 @@ func TestTheEmailAboutUnreadMessagesCountsAndDoesNotQuote(t *testing.T) {
 	}{
 		{english.Notes, "In your profile you choose whether you get such e-mails", "at the bell in its header", "/mute and /unmute"},
 		{german.Notes, "In deinem Profil stellst du ein, ob du solche E-Mails bekommst", "an der Glocke in ihrer Kopfzeile", "/mute und /unmute"},
+		{french.Notes, "Dans ton profil, tu choisis si tu reçois de tels e-mails", "avec la cloche dans son en-tête", "/mute et /unmute"},
 	} {
 		notes := strings.Join(letter.notes, " ")
 		for _, want := range []string{letter.profile, letter.bell, letter.command} {

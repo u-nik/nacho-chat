@@ -148,8 +148,9 @@ is fixed in the same pull request.
   status, or notify somebody, read "What goes with a change", "Events" and "Search" in `ARCHITECTURE.md`: each has steps
   that go along.
 - Texts the server writes to people are ICU messages in `apps/server/internal/locale/messages/<language>.json`, by the
-  rules of the web client's (`apps/web/AGENTS.md`, "Texts"). Code names a text by its key as a literal and never
-  compares a language to choose one; only the templates of workflows are documents per language.
+  rules of the web client's (`apps/web/AGENTS.md`, "Texts"): a new or changed one is written in English, German and,
+  until translators maintain it in Weblate (#319), French. Code names a text by its key as a literal and never compares
+  a language to choose one; only the templates of workflows are documents per language.
 
 ## Rollouts
 

@@ -1227,6 +1227,7 @@ const (
 	LocaleAuto Locale = "auto"
 	LocaleDe   Locale = "de"
 	LocaleEn   Locale = "en"
+	LocaleFr   Locale = "fr"
 )
 
 // Valid indicates whether the value is a known member of the Locale enum.
@@ -1237,6 +1238,8 @@ func (e Locale) Valid() bool {
 	case LocaleDe:
 		return true
 	case LocaleEn:
+		return true
+	case LocaleFr:
 		return true
 	default:
 		return false

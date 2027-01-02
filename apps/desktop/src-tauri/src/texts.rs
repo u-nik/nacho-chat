@@ -298,8 +298,10 @@ mod tests {
             assert_eq!(language_for(&locales(system)), "en");
         }
         assert_eq!(language_for(&locales(&["de"])), "de");
+        assert_eq!(language_for(&locales(&["fr-CA", "en-CA"])), "fr");
         assert_eq!(texts_in("de").menu.quit, "Nacho beenden");
         assert_eq!(texts_in("en").menu.quit, "Quit Nacho");
+        assert_eq!(texts_in("fr").menu.quit, "Quitter Nacho");
     }
 
     #[test]

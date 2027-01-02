@@ -17,7 +17,7 @@ Klick unten links auf dein Bild und wähle **Profil**.
 | --- | --- |
 | **Bild** | Steht neben deinem Namen. Nacho schneidet es quadratisch zu. Ohne Bild stehen dort deine Initialen. |
 | **Name** | So sehen dich andere. |
-| **Sprache** | Deutsch oder Englisch. **Wie im Browser** folgt deinem Browser. |
+| **Sprache** | Deutsch, Englisch oder Französisch. **Wie im Browser** folgt deinem Browser. |
 | **Benachrichtigungen** | Siehe [Benachrichtigungen](./notifications.md). |
 | **Arbeitszeit**, **Zeitzone** | Wann Nacho dich benachrichtigen darf: [Deine Arbeitszeit festlegen](./notifications.md#deine-arbeitszeit-festlegen). |
 | **Was andere sehen** | Ob andere sehen, wie spät es bei dir ist: [Deine Ortszeit verbergen](./profile-card.md#deine-ortszeit-verbergen). Und ob sie sehen, dass du ihre Direktnachrichten gesehen hast: [Für dich behalten, was du gesehen hast](#für-dich-behalten-was-du-gesehen-hast). |

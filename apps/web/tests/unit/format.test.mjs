@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  atLineStart,
   formatCalendarDay,
   formatClock,
   formatDate,
@@ -62,6 +63,16 @@ test("older days show weekday and date, the year only if it is a different one",
   assert.equal(formatDay("en", new Date(2030, 2, 3, 12, 0).toISOString(), now), "Sunday, March 3");
   assert.equal(formatDay("de", new Date(2029, 11, 31, 12, 0).toISOString(), now), "Montag, 31. Dezember 2029");
   assert.equal(formatDay("de", "neulich", now), "neulich");
+});
+
+test("a line that begins with a day begins large, also where the language writes days small", () => {
+  const now = new Date(2030, 2, 5, 9, 0);
+  const day = formatDay("fr", new Date(2030, 2, 3, 12, 0).toISOString(), now);
+  assert.equal(day, "dimanche 3 mars");
+  assert.equal(atLineStart("fr", day), "Dimanche 3 mars");
+  assert.equal(formatDay("fr", new Date(2030, 2, 4, 12, 0).toISOString(), now), "Hier");
+  assert.equal(atLineStart("de", "Sonntag, 3. März"), "Sonntag, 3. März");
+  assert.equal(atLineStart("fr", ""), "");
 });
 
 test("a day inside a sentence has no weekday, and the year only if it is a different one", () => {

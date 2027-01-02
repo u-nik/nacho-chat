@@ -82,8 +82,9 @@ rule that points to it for that.
 
 - Components contain no display texts. They are ICU messages in `src/messages/<language>.json` with English as the
   source, and come through `useMessages`.
-- A new or changed text goes into `en.json` and `de.json`; the other languages come from translators. If its
-  placeholders change, delete it from the other languages.
+- A new or changed text goes into `en.json`, `de.json` and, until translators maintain it in Weblate (#319), `fr.json`.
+  Any other language comes from translators: if the placeholders of a text change, delete it there.
+- French says "tu" and has a space that does not break before `?`, `!`, `;` (U+202F) and `:` and inside « » (U+00A0).
 - One message is a whole sentence, never put together from pieces: a condition chooses between two messages, a count is
   a `plural`, a number `{max, number}`, a date text from `src/lib/format.ts`. An apostrophe is `’`.
 

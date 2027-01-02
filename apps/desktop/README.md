@@ -230,7 +230,7 @@ pre-release into `releases/download/desktop-prerelease/`.
 | `src-tauri/src/media.rs`         | Microphone and camera: on which systems the page gets them, the question, the answer to the web view     |
 | `src-tauri/src/dialog.rs`        | The system's dialogs for the app's questions                                                             |
 | `src-tauri/src/update.rs`        | The app's own updates: the check, the download, the question and the restart                             |
-| `src-tauri/Info.plist`, `macos/` | What macOS wants for microphone and camera: the reasons in German and English, the entitlements          |
+| `src-tauri/Info.plist`, `macos/` | What macOS wants for microphone and camera: the reasons in every language, the entitlements              |
 | `src-tauri/icons/`               | The app's icon: `npx tauri icon` on the logo as a PNG of 1024 pixels, cut like the web's `icon-512.png`  |
 
 ## By hand, before every release

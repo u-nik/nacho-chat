@@ -538,8 +538,9 @@ takes: no history, nothing the code says at first glance, nothing the specificat
 - Texts are ICU messages in `src/messages/<language>.json`, with English as the source (`../../docs/specification.md`
   5.12). `scripts/messages.ts` turns them into typed functions in `src/messages/generated/`, which nobody edits or
   commits; components get them through `useMessages` alone and contain no hard-coded display texts. A new or changed
-  text goes into `en.json` and `de.json`; the other languages come from translators. If the placeholders of a text
-  change, delete it from the other languages: they show the English one until it is translated again.
+  text goes into `en.json`, `de.json` and, until translators maintain it in Weblate (#319), `fr.json`. Any other
+  language comes from translators: if the placeholders of a text change, delete it there, and the English one shows
+  until it is translated again.
   - One message is a whole sentence. A sentence is never put together from pieces, because another language orders them
     differently: a condition chooses between two messages (`due`, `dueMore`), a count is a `plural` inside the message,
     and a word that depends on a case a `select`. Where a picture stands inside a sentence, `textAround`

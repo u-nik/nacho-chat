@@ -3158,7 +3158,8 @@
     "locales": {
       "auto": "Wie im Browser",
       "de": "Deutsch",
-      "en": "English"
+      "en": "English",
+      "fr": "Français"
     },
     "saved": "Profil gespeichert",
     "shown": {
@@ -4609,6 +4610,7 @@
         "timeInvalid": "Bitte eine Uhrzeit wie 09:00 wählen.",
         "timeZone": "Zeitzone: {zone}",
         "changeTimeZone": "Ändern",
+        "changeTimeZoneLabel": "Ändern: Zeitzone",
         "date": "Datum",
         "dateRequired": "Bitte ein Datum wählen.",
         "datePassed": "Dieser Zeitpunkt ist vorbei. Bitte einen in der Zukunft wählen.",
@@ -5215,6 +5217,7 @@
         "plain": "Schritt {position, number}",
         "within": "Schritt {position, number} {within}"
       },
+      "stepSummary": "{step}: {summary}",
       "within": {
         "branch": "in „{name}“",
         "numbered": "in Zweig {position, number}",

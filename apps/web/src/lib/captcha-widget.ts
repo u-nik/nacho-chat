@@ -5,6 +5,7 @@
 import type {} from "altcha/types/global";
 import "altcha/external";
 import "altcha/i18n/de";
+import "altcha/i18n/fr-fr";
 import "altcha/altcha.css";
 import Pbkdf2Worker from "altcha/workers/pbkdf2?worker";
 

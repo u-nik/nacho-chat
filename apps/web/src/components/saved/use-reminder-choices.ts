@@ -1,5 +1,5 @@
 import { AlarmClockOff, CalendarClock, type LucideIcon } from "lucide-react";
-import { formatTime, formatWeekday } from "@/lib/format";
+import { atLineStart, formatTime, formatWeekday } from "@/lib/format";
 import { type ReminderKind, type ReminderTime, reminderTimes } from "@/lib/scheduling";
 import { useLocale, useMessages } from "@/messages";
 import type { SavedMessageMark } from "@/types";
@@ -38,7 +38,7 @@ export function useReminderChoices(
       case "tomorrow":
         return later.tomorrowAt({ time: clock });
       case "monday":
-        return later.weekdayAt({ weekday: formatWeekday(locale, time.at), time: clock });
+        return atLineStart(locale, later.weekdayAt({ weekday: formatWeekday(locale, time.at), time: clock }));
       default:
         return texts.times[time.kind];
     }

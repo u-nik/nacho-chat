@@ -612,7 +612,7 @@ function ScheduleFields({
               variant="ghost"
               size="sm"
               onClick={onShowTimeZone}
-              aria-label={`${texts.changeTimeZone}: ${messages.workflows.editor.about.timeZone}`}
+              aria-label={texts.changeTimeZoneLabel}
               data-testid="trigger-time-zone-change"
             >
               {texts.changeTimeZone}
