@@ -213,6 +213,24 @@ test("the desktop app shares the screen where it names it, without a call and in
   await expect.poll(() => usedDevices(page)).toEqual([]);
   await expect(page.getByTestId("call-stage")).toHaveCount(0);
   expect(asked).toEqual([]);
+
+  // Closed again while the system asks: with the window back, the button asks anew, and that the system withdraws the
+  // choice from before is no failure.
+  await page.evaluate(() => {
+    new MutationObserver(() => {
+      if (document.querySelector('[data-testid="toast-call-screen"]') !== null) {
+        document.body.dataset.saidFailure = "yes";
+      }
+    }).observe(document.body, { childList: true, subtree: true });
+  });
+  await page.getByTestId("call-share").click();
+  await expect.poll(picker.asked).toBe(4);
+  await deliver(page, { type: "closed" });
+  await page.getByTestId("call-share").click();
+  await expect.poll(picker.asked).toBe(5);
+  await picker.answer("screen");
+  await expectLive(page);
+  await expect(page.locator("body")).not.toHaveAttribute("data-said-failure");
 });
 
 test("whoever shares while a call runs comes into it without a microphone, and as a third one watches", async ({

@@ -68,7 +68,7 @@ Ab macOS 15 teilst du deinen Bildschirm in der App wie im Browser, [in einem Anr
 - Brichst du ab, wird nichts geteilt. Beim nächsten Klick fragt macOS wieder.
 - Die anderen sehen deinen Bildschirm ohne seinen Ton. Soll auch Ton dabei sein, nimm einen Browser, der das kann.
 - Schließt du das Fenster der App, endet das Teilen. Minimierst du es, geht das Teilen weiter.
-- Fehlt der Knopf, ist dein macOS älter als Version 15, oder deine App oder deine Installation stammt aus der Zeit, bevor das ging. [Aktualisiere](#updates) zuerst die App, oder nimm den Browser. Einen Bildschirm, den jemand anderes teilt, siehst du auf jeden Fall.
+- Fehlt der Knopf, ist dein macOS älter als Version 15, oder deine App oder deine Installation stammt aus der Zeit, bevor das ging. [Aktualisiere](#updates) zuerst die App, oder nimm den Browser. Ist der Hörer da, kannst du die Bildschirme der anderen trotzdem ansehen.
 
 ### Updates
 

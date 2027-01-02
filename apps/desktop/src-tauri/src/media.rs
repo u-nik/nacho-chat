@@ -41,8 +41,8 @@ pub fn named() -> Vec<&'static str> {
     named
 }
 
-/// Whether the page may share the screen on this system. Like a device, only a system is named where it was tried:
-/// macOS so far, from macOS 15 on.
+/// Whether the page may share the screen on this system: on macOS so far, from macOS 15 on. What has run there, and on
+/// which version, says docs/specification.md section 9.
 pub fn shares_screen() -> bool {
     cfg!(target_os = "macos") && tauri::webview_version().is_ok_and(|version| lets_choose_screen(&version))
 }

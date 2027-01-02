@@ -126,6 +126,7 @@ impl Shell {
     /// Whether a window may open what the web view asks for: only the main window, while it shows a page of its
     /// installation. Microphone and camera take the person's yes as well, the screen a system where the app offers it
     /// (`shares_screen`). Never a viewer, the first-run screen or an address from elsewhere, the file host's included.
+    /// macOS does not ask the app about the screen (src/media.rs): there, the system's picker is what protects it.
     fn may_open(&self, kind: PermissionKind, label: &str, page: &Url, shares_screen: bool) -> bool {
         self.main.as_ref().filter(|main| main.label == label && same_origin(&main.origin, page)).is_some_and(|main| {
             match kind {

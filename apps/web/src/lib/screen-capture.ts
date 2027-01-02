@@ -38,11 +38,24 @@ export function screenOptions(supported: MediaTrackSupportedConstraints, userAge
   };
 }
 
+// The page has asked again while the browser still had the person choose.
+class ChoiceWithdrawn extends Error {}
+
+// Counts how often the page has asked for a screen.
+let asked = 0;
+
 // Opens the browser's choice of screen, window or tab. Only straight from a click: Safari and Firefox refuse it after
 // anything that takes time.
-export function captureScreen(): Promise<MediaStream> {
+export async function captureScreen(): Promise<MediaStream> {
   const { mediaDevices, userAgent } = navigator;
-  return mediaDevices.getDisplayMedia(screenOptions(mediaDevices.getSupportedConstraints(), userAgent));
+  asked += 1;
+  const mine = asked;
+  try {
+    return await mediaDevices.getDisplayMedia(screenOptions(mediaDevices.getSupportedConstraints(), userAgent));
+  } catch (error) {
+    // WebKit has one choice open at a time and ends the one before with an `AbortError`.
+    throw mine === asked ? error : new ChoiceWithdrawn();
+  }
 }
 
 export function stopCapture(stream: MediaStream): void {
@@ -87,7 +100,8 @@ export async function sendCapture(
   }
 }
 
-// Whoever cancels the browser's choice of screen has changed their mind: that is no problem.
+// Whoever cancels the browser's choice of screen, or asks for another one meanwhile, has changed their mind: that is no
+// problem.
 export function choseNoScreen(error: unknown): boolean {
-  return error instanceof Error && error.name === "NotAllowedError";
+  return error instanceof ChoiceWithdrawn || (error instanceof Error && error.name === "NotAllowedError");
 }

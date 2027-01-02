@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { choseNoScreen, screenOptions, sendCapture } from "../../src/lib/screen-capture.ts";
+import { captureScreen, choseNoScreen, screenOptions, sendCapture } from "../../src/lib/screen-capture.ts";
 
 const CHROME =
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36";
@@ -99,4 +99,26 @@ test("whoever cancels the browser's choice has no problem; any other failure is 
   assert.equal(choseNoScreen(new DOMException("Permission denied", "NotAllowedError")), true);
   assert.equal(choseNoScreen(new DOMException("no source", "NotFoundError")), false);
   assert.equal(choseNoScreen("NotAllowedError"), false);
+});
+
+test("a choice that the browser withdraws because the page asks again is no problem, a failed one is", async (t) => {
+  const open = [];
+  const mediaDevices = {
+    getSupportedConstraints: () => ({}),
+    getDisplayMedia: () => new Promise((_resolve, reject) => open.push(reject)),
+  };
+  const before = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+  Object.defineProperty(globalThis, "navigator", {
+    configurable: true,
+    value: { mediaDevices, userAgent: DESKTOP_APP },
+  });
+  t.after(() => Object.defineProperty(globalThis, "navigator", before));
+  const aborted = () => new DOMException("The operation was aborted.", "AbortError");
+
+  const [first, second] = [captureScreen(), captureScreen()];
+  open[0](aborted());
+  await assert.rejects(first, (error) => choseNoScreen(error));
+  // Nobody has asked again since: the browser could not capture what the person chose.
+  open[1](aborted());
+  await assert.rejects(second, (error) => error.name === "AbortError" && !choseNoScreen(error));
 });
