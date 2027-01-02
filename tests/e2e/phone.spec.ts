@@ -1388,6 +1388,8 @@ test("on a phone, the mark of a direct message stands between its text and the m
   page,
   newSession,
 }) => {
+  // Three people sign up, which alone takes most of a minute on a busy machine.
+  test.slow();
   // Anna at her desk and a third person; Ben writes on his phone to both.
   const annasPage = await newSession();
   await annasPage.setViewportSize({ width: 1280, height: 900 });
