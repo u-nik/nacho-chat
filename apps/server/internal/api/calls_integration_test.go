@@ -1064,7 +1064,7 @@ func TestACallInADirectMessageRings(t *testing.T) {
 	call := a.startCall(t, ada, acme, direct.Id)
 	eventually(t, "mia told of the call", func() bool { return a.heardOf(t, mia)[call.MessageId] == openapi.NotificationKindDirect })
 	note := into[openapi.Notification](t, a.call(t, mia, http.MethodGet, notificationPath(acme, call.MessageId), nil), http.StatusOK)
-	if note.CallId == nil || *note.CallId != call.Id || note.Body == "" {
+	if note.CallId == nil || *note.CallId != call.Id || note.CallStartedWith == nil || *note.CallStartedWith != openapi.Voice || note.Body == "" {
 		t.Errorf("the notification: %+v", note)
 	}
 	name := room(acme, direct.Id, call.Id)
@@ -1075,6 +1075,109 @@ func TestACallInADirectMessageRings(t *testing.T) {
 	note = into[openapi.Notification](t, a.call(t, mia, http.MethodGet, notificationPath(acme, call.MessageId), nil), http.StatusOK)
 	if note.CallId != nil {
 		t.Errorf("the notification of an ended call offers to join: %+v", note)
+	}
+}
+
+// A call that begins with a screen says so wherever it shows, and stays what it began with.
+func TestACallBeginsWithAScreen(t *testing.T) {
+	t.Parallel()
+	a := newApp(t)
+	ada, mia, eve := a.person(t, "ada"), a.person(t, "mia"), a.person(t, "eve")
+	acme := a.space(t, ada, "acme")
+	a.join(t, ada, acme, mia, "member")
+	globex := a.space(t, eve, "globex")
+	general := a.mainChannel(t, ada, acme)
+	began := func(what string, call *openapi.Call, want openapi.CallStart) {
+		t.Helper()
+		if call == nil || call.StartedWith == nil || *call.StartedWith != want {
+			t.Errorf("%s: %+v, want a call that began with %q", what, call, want)
+		}
+	}
+	path := conversationPath(acme, general.Id, "/calls")
+
+	for name, body := range map[string]object{"an unknown value": {"startedWith": "hologram"}, "an empty one": {"startedWith": ""}} {
+		got := a.call(t, ada, http.MethodPost, path, body)
+		if !got.failed(t, http.StatusBadRequest, "invalid_request") || !strings.Contains(string(got.body), "startedWith") {
+			t.Errorf("start with %s: status %d, body %q", name, got.status, got.body)
+		}
+	}
+	if call := a.conversation(t, ada, acme, general.Id).Call; call != nil {
+		t.Fatalf("a refused start began the call %+v", call)
+	}
+	// Nobody of another Space starts one here, whatever it begins with.
+	for _, space := range []openapi.Space{acme, globex} {
+		if got := a.call(t, eve, http.MethodPost, conversationPath(space, general.Id, "/calls"), object{"startedWith": "screen"}); !got.failed(t, http.StatusNotFound, "not_found") {
+			t.Errorf("start from another space: status %d, body %q", got.status, got.body)
+		}
+	}
+
+	call := into[openapi.Call](t, a.call(t, ada, http.MethodPost, path, object{"startedWith": "screen"}), http.StatusCreated)
+	began("the answer", &call, openapi.Screen)
+	began("the conversation", a.conversation(t, mia, acme, general.Id).Call, openapi.Screen)
+	history := a.history(t, mia, acme, general.Id, "")
+	began("its entry", history[len(history)-1].Call, openapi.Screen)
+	// Whoever starts another one while it runs joins it: with a body, with none, and with an empty one.
+	for _, body := range []object{{"startedWith": "voice"}, nil, {}} {
+		again := into[openapi.Call](t, a.call(t, mia, http.MethodPost, path, body), http.StatusOK)
+		if again.Id != call.Id {
+			t.Errorf("a start with %v began another call", body)
+		}
+		began("the running call", &again, openapi.Screen)
+	}
+
+	name := room(acme, general.Id, call.Id)
+	in := a.enter(t, name, acme.Membership.MemberId)
+	a.exit(t, name, in)
+	a.livekit.Finish(name)
+	if code := a.report(t, mediatest.Finished(name)); code != http.StatusOK {
+		t.Fatalf("report: %d", code)
+	}
+	history = a.history(t, mia, acme, general.Id, "")
+	began("its entry after the end", history[len(history)-1].Call, openapi.Screen)
+
+	// What answers it says so too, for its mark in the history.
+	if root := a.replyToo(t, mia, acme, general.Id, call.MessageId, "thanks").ConversationPlace.Root; root.CallStartedWith == nil || *root.CallStartedWith != openapi.Screen {
+		t.Errorf("an answer names the entry as %+v, want a call that began with a screen", root)
+	}
+
+	// The next one is an ordinary call, and a screen does not change that.
+	next := a.startCall(t, mia, acme, general.Id)
+	began("a start without a body", &next, openapi.Voice)
+	again := into[openapi.Call](t, a.call(t, ada, http.MethodPost, path, object{"startedWith": "screen"}), http.StatusOK)
+	began("the running call", &again, openapi.Voice)
+}
+
+// Somebody's screen notifies like a message, in the language of whoever is told, and says how to join it.
+func TestTheNotificationOfAScreenSaysWhatItIs(t *testing.T) {
+	t.Parallel()
+	a := newApp(t)
+	a.startWorker(t)
+	ada, mia := a.person(t, "ada"), a.person(t, "mia")
+	acme := a.space(t, ada, "acme")
+	miaMember := a.join(t, ada, acme, mia, "member").Id
+	direct := into[openapi.Conversation](t, a.call(t, ada, http.MethodPost, spacePath(acme, "/direct-conversations"),
+		object{"memberIds": []uuid.UUID{miaMember}}), http.StatusCreated)
+	call := into[openapi.Call](t, a.call(t, ada, http.MethodPost, conversationPath(acme, direct.Id, "/calls"), object{"startedWith": "screen"}), http.StatusCreated)
+	eventually(t, "mia told of the screen", func() bool { return a.heardOf(t, mia)[call.MessageId] == openapi.NotificationKindDirect })
+	read := func(language string) openapi.Notification {
+		t.Helper()
+		account := into[openapi.Account](t, a.call(t, mia, http.MethodGet, "/api/v1/account", nil), http.StatusOK)
+		into[openapi.Account](t, a.call(t, mia, http.MethodPatch, "/api/v1/account", object{"locale": language}, ifMatch(account.Etag)), http.StatusOK)
+		return into[openapi.Notification](t, a.call(t, mia, http.MethodGet, notificationPath(acme, call.MessageId), nil), http.StatusOK)
+	}
+	for language, want := range map[string]string{"en": "Is sharing their screen", "de": "Teilt den Bildschirm"} {
+		note := read(language)
+		if note.Body != want || note.CallId == nil || *note.CallId != call.Id || note.CallStartedWith == nil || *note.CallStartedWith != openapi.Screen {
+			t.Errorf("the notification in %s: %+v", language, note)
+		}
+	}
+	name := room(acme, direct.Id, call.Id)
+	a.livekit.Finish(name)
+	if code := a.report(t, mediatest.Finished(name)); code != http.StatusOK {
+		t.Fatalf("report: %d", code)
+	}
+	if note := read("en"); note.CallId != nil || note.CallStartedWith != nil || note.Body != "Screen sharing ended" {
+		t.Errorf("the notification of an ended screen: %+v", note)
 	}
 }
 

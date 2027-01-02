@@ -20,6 +20,7 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/events"
 	"github.com/u-nik/nacho-chat/apps/server/internal/media"
 	"github.com/u-nik/nacho-chat/apps/server/internal/tenant"
+	"github.com/u-nik/nacho-chat/apps/server/internal/validate"
 )
 
 // Audio and video calls (docs/specification.md 3.29, 5.15). A call belongs to a conversation, which runs one at a time;
@@ -99,6 +100,7 @@ func parseRoom(name string) (spaceID, conversationID, callID uuid.UUID, ok bool)
 // shownCall is what a call shows, from any of the queries that read one.
 type shownCall struct {
 	id, conversationID, messageID uuid.UUID
+	startedWith                   string
 	startedAt                     time.Time
 	endedAt                       *time.Time
 	present                       []uuid.UUID
@@ -106,8 +108,9 @@ type shownCall struct {
 }
 
 func callView(call shownCall, members map[uuid.UUID]openapi.MemberRef) openapi.Call {
+	startedWith := openapi.CallStart(call.startedWith)
 	view := openapi.Call{
-		Id: call.id, ConversationId: call.conversationID, MessageId: call.messageID, StartedAt: call.startedAt,
+		Id: call.id, ConversationId: call.conversationID, MessageId: call.messageID, StartedWith: &startedWith, StartedAt: call.startedAt,
 		EndedAt: call.endedAt, People: int(call.people), Present: []openapi.MemberRef{},
 	}
 	if call.endedAt != nil {
@@ -162,7 +165,7 @@ func showCall(ctx context.Context, queries *dbgen.Queries, spaceID uuid.UUID, co
 			continue
 		}
 		views, err := presentCalls(ctx, queries, spaceID, []shownCall{{
-			id: row.ID, conversationID: row.ConversationID, messageID: row.MessageID, startedAt: row.StartedAt,
+			id: row.ID, conversationID: row.ConversationID, messageID: row.MessageID, startedWith: row.StartedWith, startedAt: row.StartedAt,
 			endedAt: row.EndedAt, present: row.Present, people: row.People,
 		}})
 		if err != nil {
@@ -194,7 +197,7 @@ func annotateCalls(ctx context.Context, queries *dbgen.Queries, spaceID uuid.UUI
 	calls := make([]shownCall, 0, len(rows))
 	for _, row := range rows {
 		calls = append(calls, shownCall{
-			id: row.ID, conversationID: row.ConversationID, messageID: row.MessageID, startedAt: row.StartedAt,
+			id: row.ID, conversationID: row.ConversationID, messageID: row.MessageID, startedWith: row.StartedWith, startedAt: row.StartedAt,
 			endedAt: row.EndedAt, present: row.Present, people: row.People,
 		})
 	}
@@ -232,7 +235,7 @@ func callsOfMessages(ctx context.Context, scope *tenant.Scope, messages []dbgen.
 	}
 	for _, row := range rows {
 		found[row.MessageID] = shownCall{
-			id: row.ID, conversationID: row.ConversationID, messageID: row.MessageID, startedAt: row.StartedAt,
+			id: row.ID, conversationID: row.ConversationID, messageID: row.MessageID, startedWith: row.StartedWith, startedAt: row.StartedAt,
 			endedAt: row.EndedAt, present: row.Present, people: row.People,
 		}
 	}
@@ -257,10 +260,21 @@ func isShared(ctx context.Context, queries *dbgen.Queries, spaceID, conversation
 	return len(rows) > 0, nil
 }
 
-// StartCall starts a call in the conversation, or returns the one that runs there; created says which.
-func (s *Service) StartCall(ctx context.Context, who tenant.Principal, spaceID, conversationID uuid.UUID) (openapi.Call, bool, error) {
+// StartCall starts a call in the conversation, or returns the one that runs there as it began; created says which.
+func (s *Service) StartCall(ctx context.Context, who tenant.Principal, spaceID, conversationID uuid.UUID, given openapi.NewCall) (openapi.Call, bool, error) {
 	if s.media == nil {
 		return openapi.Call{}, false, apierror.CallsOff()
+	}
+	startedWith := openapi.Voice
+	if given.StartedWith != nil {
+		startedWith = *given.StartedWith
+	}
+	var fields validate.Fields
+	if !startedWith.Valid() {
+		fields.Add("startedWith", apierror.FieldInvalid)
+	}
+	if err := fields.Err(); err != nil {
+		return openapi.Call{}, false, err
 	}
 	var result openapi.Call
 	var created bool
@@ -303,6 +317,7 @@ func (s *Service) StartCall(ctx context.Context, who tenant.Principal, spaceID, 
 		}
 		call, err := scope.Queries.CreateCall(ctx, dbgen.CreateCallParams{
 			SpaceID: spaceID, ID: callID, ConversationID: conversationID, MessageID: message.ID, StartedBy: scope.Member.ID,
+			StartedWith: string(startedWith),
 		})
 		if err != nil {
 			return fmt.Errorf("store call: %w", err)
@@ -322,7 +337,7 @@ func (s *Service) StartCall(ctx context.Context, who tenant.Principal, spaceID, 
 		}
 		callChanged(scope, conversationID, call.ID)
 		result = callView(shownCall{
-			id: call.ID, conversationID: conversationID, messageID: message.ID, startedAt: call.StartedAt,
+			id: call.ID, conversationID: conversationID, messageID: message.ID, startedWith: call.StartedWith, startedAt: call.StartedAt,
 		}, nil)
 		created = true
 		return nil

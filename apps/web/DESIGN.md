@@ -357,6 +357,10 @@ narrow layout the header has no star: "Add to favorites" (`Star`) and "Remove fr
 conversation's menu, in every layout. In a channel's dialog the star is the first quick button, with "Favorite" next to
 it whether it is one or not, so that the buttons behind it do not move.
 
+On the desktop, a header of less than 512 px, as beside an open thread, puts its parts 4 px apart and its buttons side
+by side without a gap: the name keeps more room, and the menu at the end stays inside. The line below the name ends
+where its room ends.
+
 A conversation's links stand in a row of their own between its header and the history, with a border in `border` below
 it and no background: ghost buttons (`sm`, at most `max-w-56`, a longer title is cut) with their emoji or, without one,
 `Link` in `muted`, side by side without a gap. The row scrolls sideways inside itself; the button "Add link" (`Plus`)
@@ -536,6 +540,10 @@ button that enlarges it. Its other buttons are `secondary` icons: at the upper r
 the other along the right edge of a small one, so that its middle stays free. The name stands at the lower left in
 `caption` on `surface`: on `surface-glass`, as on the picture of a person, a light screen would show through in the dark
 scheme.
+
+A call that began with a screen has a monitor where an ordinary one has the phone, in the bar above the history and in
+its entry, in the same colors, and "Watch" instead of "Join". In the header, the monitor that shares one's own stands
+beside the phone, both in `muted`.
 
 "New messages" and "Jump to latest" are one 40 px pill at the bottom center of the history, on `surface` with a border
 and `shadow-raised`: an arrow and the text, and while it counts something new the number as a badge on

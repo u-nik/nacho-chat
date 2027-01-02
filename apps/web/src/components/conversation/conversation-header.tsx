@@ -1,5 +1,6 @@
 import { Archive, Ban } from "lucide-react";
 import { CallButton } from "@/components/call/call-button";
+import { CallShareButton } from "@/components/call/call-share-button";
 import type { ChannelActions } from "@/components/channel/use-channel-actions";
 import { DrawerButton } from "@/components/layout/drawer-button";
 import { FocusKeeper } from "@/components/layout/focus-keeper";
@@ -16,6 +17,7 @@ import { Badge } from "@/components/ui/badge";
 import { channelMenu } from "@/lib/channels";
 import { directPeer, inactiveParticipants, isChannel, otherParticipants, withBot } from "@/lib/conversations";
 import { externalSpaceOf } from "@/lib/members";
+import { cn } from "@/lib/utils";
 import { useMessages } from "@/messages";
 import type { Conversation, Space } from "@/types";
 import type { ColumnControl } from "./column-control";
@@ -61,12 +63,13 @@ export function ConversationHeader({ space, conversation, actions, pins, files }
   usePageTitle(channel ? texts.channelTitle({ name }) : name, space.name);
   return (
     <header
-      className="flex min-h-16 shrink-0 items-center border-b border-border px-4 py-2 md:px-6"
+      className="@container flex min-h-16 shrink-0 items-center border-b border-border px-4 py-2 md:px-6"
       data-testid="conversation-header"
       data-kind={conversation.kind}
     >
-      {/* The star, the files and the start of a call come and go, with the width of the window too: focus stays here. */}
-      <FocusKeeper className="flex-1 flex-row items-center gap-3">
+      {/* The star, the files and the start of a call come and go, with the width of the window too: focus stays here.
+          Beside an open column everything moves together, so that the name keeps room and the menu stays inside. */}
+      <FocusKeeper className="flex-1 flex-row items-center gap-3 md:@max-lg:gap-1">
         <DrawerButton />
         {wide && <FavoriteButton space={space} conversation={conversation} />}
         <div className="flex min-w-0 flex-1 flex-col justify-center">
@@ -105,7 +108,12 @@ export function ConversationHeader({ space, conversation, actions, pins, files }
               </Badge>
             )}
           </h1>
-          <p className="flex min-w-0 items-center gap-2 text-caption text-muted" data-testid="conversation-meta">
+          {/* Beside an open column the counts alone may be too long: they end here, not under the buttons. The status of a
+              direct message fits itself in, and its button keeps the ring of its focus. */}
+          <p
+            className={cn("flex min-w-0 items-center gap-2 text-caption text-muted", counted && "overflow-hidden")}
+            data-testid="conversation-meta"
+          >
             {peer !== undefined && <CustomStatusMark status={peer.customStatus} withText />}
             {counted && (
               <span className="shrink-0" data-testid="conversation-members" data-count={conversation.memberCount}>
@@ -134,8 +142,9 @@ export function ConversationHeader({ space, conversation, actions, pins, files }
             )}
           </p>
         </div>
-        <div className="flex shrink-0 items-center gap-1">
+        <div className="flex shrink-0 items-center gap-1 md:@max-lg:gap-0">
           <CallButton space={space} conversation={conversation} />
+          <CallShareButton space={space} conversation={conversation} />
           {member && <PinsButton conversation={conversation} control={pins} />}
           {member && wide && <FilesButton control={files} />}
           <NotificationLevelMenu space={space} conversation={conversation} />

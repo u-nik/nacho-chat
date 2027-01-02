@@ -150,13 +150,21 @@ func forwardedLine(language, author, text string) string {
 	return cut(line)
 }
 
-// callText is what the notification about a call says: that it rings while it runs, and that it has ended once it
-// has.
+// callText is what the notification about a call says: that it rings while it runs, or that somebody shares their
+// screen if it began with one, and that it has ended once it has.
 func callText(language string, call *openapi.Call) string {
-	if call != nil && call.EndedAt != nil {
-		return locale.In(language).Say("notifications.call.ended")
+	texts := locale.In(language)
+	ended := call != nil && call.EndedAt != nil
+	if call != nil && call.StartedWith != nil && *call.StartedWith == openapi.Screen {
+		if ended {
+			return texts.Say("notifications.call.screenEnded")
+		}
+		return texts.Say("notifications.call.screen")
 	}
-	return locale.In(language).Say("notifications.call.rings")
+	if ended {
+		return texts.Say("notifications.call.ended")
+	}
+	return texts.Say("notifications.call.rings")
 }
 
 // digestLine is one line of the e-mail about unread messages: a conversation, why its messages concern

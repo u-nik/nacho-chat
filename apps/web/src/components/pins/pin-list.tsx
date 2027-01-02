@@ -76,7 +76,7 @@ export function PinList({ space, conversationId, staysOpen }: PinListProps) {
         {pinned.map((message) => {
           const pin = pinOf(message);
           const shown = said(message);
-          // A message without text carries files.
+          // A message without text carries files, or is the entry of a call.
           const text =
             shown.body === ""
               ? withoutText(shown, messages)

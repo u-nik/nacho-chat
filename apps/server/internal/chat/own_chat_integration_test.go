@@ -155,7 +155,7 @@ func TestTheOwnConversationGoesWithTheAccount(t *testing.T) {
 	d.Say(t, bob, acme, direct.Id, "hello Ada")
 	// What hangs on the conversation goes with it: a call that still runs there, what was to be sent later, and what Bob
 	// wanted to be reminded of.
-	if _, _, err := d.Chat.StartCall(t.Context(), bob.Principal(), acme.Id, notes.Id); err != nil {
+	if _, _, err := d.Chat.StartCall(t.Context(), bob.Principal(), acme.Id, notes.Id, openapi.NewCall{}); err != nil {
 		t.Fatal(err)
 	}
 	_, _, err = d.Chat.CreateScheduledMessage(t.Context(), bob.Principal(), acme.Id, notes.Id, openapi.ScheduledMessageCreate{

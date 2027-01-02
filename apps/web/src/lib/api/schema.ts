@@ -4412,13 +4412,14 @@ export interface paths {
         /**
          * Start a call
          * @description Every member of the conversation starts an audio and video call there (specification 3.29); whoever is in it
-         *     joins with `createCallToken`. A conversation runs one call at a time: while one runs, the answer is that call,
-         *     with `200`. A new one answers `201`: its entry in the history (`Message` of the kind `call`, written in the
-         *     name of who started it) tells the members as a message does, in a direct message as a call that rings. Not in an
-         *     archived conversation (`conversation_archived`), nor in one shared with another Space (`channel_shared`); where only
-         *     certain people may post, only they start one (`posting_restricted`), and every member joins it; not
-         *     at all where the installation has no media server (`calls_off`). The conversation hears `call.changed` and
-         *     `message.created`.
+         *     joins with `createCallToken`. `startedWith` says how it begins; without a body it is a call to talk. A
+         *     conversation runs one call at a time: while one runs, the answer is that call as it began, with `200`. A new one
+         *     answers `201`: its entry in the history (`Message` of the kind `call`, written in the name of who started it)
+         *     tells the members as a message does, in a direct message as a call that rings, unless it began with a screen.
+         *     Not in an archived conversation (`conversation_archived`), nor in one shared with another Space
+         *     (`channel_shared`); where only certain people may post, only they start one (`posting_restricted`), and every
+         *     member joins it; not at all where the installation has no media server (`calls_off`). The conversation hears
+         *     `call.changed` and `message.created`.
          */
         post: operations["startCall"];
         delete?: never;
@@ -6370,6 +6371,11 @@ export interface components {
              *     Missing in the answers of a pod of an earlier release.
              */
             callId?: string | null;
+            /**
+             * @description Beside `callId`, with what the call began: the notification of a `screen` offers to watch it. Missing
+             *     without `callId`, and in the answers of a pod of an earlier release.
+             */
+            callStartedWith?: components["schemas"]["CallStart"];
             /** Format: date-time */
             createdAt: string;
         };
@@ -9743,6 +9749,16 @@ export interface components {
             createdAt: string;
         };
         /**
+         * @description With what a call began: `voice`, to talk, or `screen`, with somebody's screen, which rings for nobody. Whatever
+         *     people do in it later, it stays what it began with.
+         * @enum {string}
+         */
+        CallStart: "voice" | "screen";
+        NewCall: {
+            /** @default voice */
+            startedWith: components["schemas"]["CallStart"];
+        };
+        /**
          * @description An audio and video call in a conversation (specification 3.29). It runs from its start until the last person
          *     has left; the media server carries what is said and shown, and nothing of it is stored.
          */
@@ -9758,6 +9774,8 @@ export interface components {
             messageId: string;
             /** Format: date-time */
             startedAt: string;
+            /** @description Missing in the answers of a pod of an earlier release; a client then takes it as `voice`. */
+            startedWith?: components["schemas"]["CallStart"];
             /**
              * Format: date-time
              * @description When the last person left; `null` while the call runs.
@@ -10458,6 +10476,11 @@ export interface components {
             customEmoji: components["schemas"]["CustomEmojiRef"][];
             /** @description How many files the message carries. */
             attachmentCount: number;
+            /**
+             * @description With what the call began whose entry the message is. Missing for every other message, and in the answers of a
+             *     pod of an earlier release.
+             */
+            callStartedWith?: components["schemas"]["CallStart"];
             /** Format: date-time */
             deletedAt: string | null;
             /** @description As `Message.revision` of the message. */
@@ -18296,7 +18319,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["NewCall"];
+            };
+        };
         responses: {
             /** @description The call that runs already */
             200: {

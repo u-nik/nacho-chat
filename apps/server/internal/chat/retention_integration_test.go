@@ -909,7 +909,7 @@ func TestTheEntryOfACallGoesOnceTheCallIsOver(t *testing.T) {
 	acme := d.Space(t, ada, "acme")
 	general := d.MainChannel(t, ada, acme)
 	keeps(t, d, acme, 1, 0)
-	call, _, err := d.Chat.StartCall(t.Context(), ada.Principal(), acme.Id, general.Id)
+	call, _, err := d.Chat.StartCall(t.Context(), ada.Principal(), acme.Id, general.Id, openapi.NewCall{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -925,7 +925,7 @@ func TestTheEntryOfACallGoesOnceTheCallIsOver(t *testing.T) {
 	}
 
 	// Who took part goes with it as well where the entry stays for a reply.
-	call, _, err = d.Chat.StartCall(t.Context(), ada.Principal(), acme.Id, general.Id)
+	call, _, err = d.Chat.StartCall(t.Context(), ada.Principal(), acme.Id, general.Id, openapi.NewCall{})
 	if err != nil {
 		t.Fatal(err)
 	}

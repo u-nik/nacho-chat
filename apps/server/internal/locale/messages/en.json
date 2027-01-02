@@ -188,7 +188,9 @@
     "selfDeleting": "Self-deleting message",
     "call": {
       "rings": "Calling …",
-      "ended": "Call ended"
+      "ended": "Call ended",
+      "screen": "Is sharing their screen",
+      "screenEnded": "Screen sharing ended"
     }
   },
   "digest": {

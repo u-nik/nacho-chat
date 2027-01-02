@@ -832,6 +832,7 @@ const CALL = {
   id: "k1",
   conversationId: "c1",
   messageId: "n1",
+  startedWith: "screen",
   startedAt: "2030-03-05T12:00:00Z",
   endedAt: null,
   people: 2,
@@ -849,6 +850,16 @@ test("the entry of a call carries the call: who is in it, or how long it took an
     parse({ type: "message.updated", spaceId: "s1", conversationId: "c1", message: ended })?.message,
     ended,
   );
+  // A pod of an earlier release does not say with what a call began; what a later one may add shows as an ordinary call.
+  for (const startedWith of [undefined, "camera"]) {
+    const event = parse({
+      type: "message.created",
+      spaceId: "s1",
+      conversationId: "c1",
+      message: message({ kind: "call", call: { ...CALL, startedWith } }),
+    });
+    assert.equal(event?.message.call?.startedWith, "voice");
+  }
   // A call that cannot be read leaves the entry without it; an unknown kind of message is shown as text.
   for (const broken of [{ ...CALL, id: "" }, { ...CALL, people: -1 }, { ...CALL, startedAt: 5 }, "call"]) {
     const event = parse({
@@ -906,6 +917,8 @@ test("a reply that was also sent to the conversation keeps its place there and w
   // A kind of a later release shows as text.
   assert.equal(read({ ...place, root: { ...root, kind: "call" } })?.root.kind, "call");
   assert.equal(read({ ...place, root: { ...root, kind: "poll" } })?.root.kind, "text");
+  const shared = { ...root, kind: "call", callStartedWith: "screen" };
+  assert.equal(read({ ...place, root: shared })?.root.callStartedWith, "screen");
 });
 
 test("what a message forwards arrives complete, and leaves open where the original stands", () => {

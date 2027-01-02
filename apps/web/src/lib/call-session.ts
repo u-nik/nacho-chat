@@ -1,10 +1,11 @@
 import type { Participant, Room, Track } from "livekit-client";
 import { create } from "zustand";
+import { CALL_QUIET_MS, CALL_SCREEN_RETURN_MS } from "@/constants/chat";
 import { api } from "@/lib/api/client";
 import type { paths } from "@/lib/api/schema";
-import { screenOrder, screensInTheWay, takesScreenBack } from "@/lib/calls";
+import { beganWithScreen, fallsQuiet, screenOrder, screensInTheWay, sendsAnything, takesScreenBack } from "@/lib/calls";
 import { allowDevices } from "@/lib/desktop";
-import { captureScreen, choseNoScreen, stopCapture } from "@/lib/screen-capture";
+import { captureScreen, choseNoScreen, isOff, sendCapture, stopCapture } from "@/lib/screen-capture";
 
 const TOKENS_PATH =
   "/api/v1/spaces/{spaceId}/conversations/{conversationId}/calls/{callId}/tokens" satisfies keyof paths;
@@ -21,6 +22,9 @@ export interface CallPlace {
   slug: string;
   conversationId: string;
   callId: string;
+  // With what the call began (beganWithScreen): whoever joins one that began with a screen watches it, without a
+  // microphone.
+  startedWith: "voice" | "screen";
   // The conversation's name for the compact view while the person reads elsewhere.
   title: string;
 }
@@ -33,6 +37,8 @@ export interface CallPerson {
   speaking: boolean;
   microphone: boolean;
   camera: Track | null;
+  // Whether they send anything, also before it has arrived: a screen, the microphone or the camera.
+  sending: boolean;
   // Whether they show their screen; its picture may arrive a moment later.
   sharing: boolean;
   screen: Track | null;
@@ -42,8 +48,9 @@ export interface CallPerson {
 
 export type CallStatus = "idle" | "joining" | "live" | "reconnecting";
 
-// Why the person is no longer in the call, if they did not leave themselves.
-export type CallEnd = "removed" | "ended" | "lost";
+// Why the person is no longer in the call, if they did not leave themselves. "quiet": there was nothing left to see or
+// hear (fallsQuiet).
+export type CallEnd = "removed" | "ended" | "lost" | "quiet";
 
 interface CallState {
   status: CallStatus;
@@ -51,8 +58,9 @@ interface CallState {
   people: CallPerson[];
   // Who shows their screen, in the order in which they began (screenOrder).
   screens: readonly string[];
-  // The person's own screen went back because others began at the same moment (takesScreenBack); the view says so.
-  screenTakenBack: boolean;
+  // Why the person's own screen went off without them, until the view has said so. "taken_back": others began at the same
+  // moment (takesScreenBack). "lost": it did not get out again after a long outage.
+  screenGone: "taken_back" | "lost" | null;
   microphone: boolean;
   camera: boolean;
   screen: boolean;
@@ -73,7 +81,7 @@ const IDLE = {
   place: null,
   people: [],
   screens: [],
-  screenTakenBack: false,
+  screenGone: null,
   microphone: false,
   camera: false,
   screen: false,
@@ -103,14 +111,27 @@ export class CallProblem extends Error {
   }
 }
 
+interface Brought {
+  // Null while the browser asks for it.
+  stream: MediaStream | null;
+}
+
 let kit: LiveKit | null = null;
 let room: Room | null = null;
 // Counts the attempts: an answer that arrives after the person left or joined another call is dropped.
 let attempt = 0;
 // Counts how often the desktop app's window was closed (closeCall).
 let closings = 0;
-// The room for which the browser is asking the person to choose a screen.
+// The room in which the person is about to show their screen: from the browser's question until it is out.
 let choosingFor: Room | null = null;
+// The questions for microphone or camera that the browser or the desktop app may be asking in this call (open).
+const openings = new Set<symbol>();
+// The screen for a call the person is not in yet (bringScreen): from the click until they join it.
+let brought: Brought | null = null;
+// Runs while the call has nothing to see or hear.
+let quietTimer: ReturnType<typeof setTimeout> | null = null;
+// Runs after an outage, while the person's screen may still get out again.
+let returnTimer: ReturnType<typeof setTimeout> | null = null;
 // What the person shows, from their choice until the screen is off again.
 let capture: MediaStream | null = null;
 // When their screen went out (performance.now()), or once more after a long outage; null until the media server has it.
@@ -132,16 +153,19 @@ function personOf(lk: LiveKit, participant: Participant, local: boolean): CallPe
   const screen = participant.getTrackPublication(lk.Track.Source.ScreenShare);
   const sound = participant.getTrackPublication(lk.Track.Source.ScreenShareAudio);
   const microphone = participant.getTrackPublication(lk.Track.Source.Microphone);
-  const sharing = screen !== undefined && !screen.isMuted;
+  // Also while it is muted (sendsAnything).
+  const sharing = screen !== undefined;
+  const speaks = microphone !== undefined && !microphone.isMuted;
   return {
     id: participant.identity,
     name: participant.name === undefined || participant.name === "" ? participant.identity : participant.name,
     local,
     speaking: participant.isSpeaking,
-    microphone: microphone !== undefined && !microphone.isMuted && microphone.track !== undefined,
+    microphone: speaks && microphone.track !== undefined,
     camera: camera?.track !== undefined && !camera.isMuted ? camera.track : null,
+    sending: sendsAnything(screen, microphone, camera),
     sharing,
-    screen: sharing && screen.track !== undefined ? screen.track : null,
+    screen: screen?.track !== undefined && !screen.isMuted ? screen.track : null,
     screenSound:
       local || !sharing || sound === undefined || sound.isMuted
         ? null
@@ -157,6 +181,10 @@ function refresh(): void {
     return;
   }
   const lk = kit;
+  // The media server has not said yet who the person is.
+  if (room.state === lk.ConnectionState.Connecting) {
+    return;
+  }
   const local = room.localParticipant;
   const people = [
     personOf(lk, local, true),
@@ -171,14 +199,64 @@ function refresh(): void {
     screen: local.isScreenShareEnabled,
     audioBlocked: !room.canPlaybackAudio,
   });
+  // Not `status`: it stays "live" where only the way to hear of others' screens is gone for a moment.
+  const connected = room.state === lk.ConnectionState.Connected;
+  if (!connected || !fallsQuiet(useCallStore.getState().place, people)) {
+    forgetQuiet();
+  } else if (quietTimer === null) {
+    quietTimer = setTimeout(leaveQuiet, CALL_QUIET_MS);
+  }
   if (
     local.isScreenShareEnabled &&
     sharedAt !== null &&
     takesScreenBack(screens.length, performance.now() - sharedAt)
   ) {
-    useCallStore.setState({ screenTakenBack: true });
+    useCallStore.setState({ screenGone: "taken_back" });
     // The capture is off either way.
     endScreen(room, lk).catch(() => {});
+  }
+}
+
+function forgetQuiet(): void {
+  if (quietTimer !== null) {
+    clearTimeout(quietTimer);
+  }
+  quietTimer = null;
+}
+
+function leaveQuiet(): void {
+  // Whoever is choosing a screen, or is being asked for a device, is about to send.
+  const waits = choosingFor === room || openings.size > 0;
+  quietTimer = waits ? setTimeout(leaveQuiet, CALL_QUIET_MS) : null;
+  if (!waits) {
+    void leave("quiet");
+  }
+}
+
+function forgetReturn(): void {
+  if (returnTimer !== null) {
+    clearTimeout(returnTimer);
+  }
+  returnTimer = null;
+}
+
+// After a full reconnect LiveKit sends the screen again. If that fails, it says so to nobody, and the browser goes on
+// capturing what no one sees. If the connection is gone once more, the next reconnect asks again.
+function missScreen(own: Room, lk: LiveKit): void {
+  returnTimer = null;
+  // If the picture ended before it was out again, nothing has told that its sound is.
+  takeBackOff(own, lk).catch(() => {});
+  const sent = own.localParticipant.getTrackPublication(lk.Track.Source.ScreenShare) !== undefined;
+  if (
+    room === own &&
+    own.state === lk.ConnectionState.Connected &&
+    choosingFor !== own &&
+    capture !== null &&
+    !isOff(capture) &&
+    !sent
+  ) {
+    useCallStore.setState({ screenGone: "lost" });
+    endScreen(own, lk).catch(() => {});
   }
 }
 
@@ -247,8 +325,18 @@ function wire(lk: LiveKit, next: Room): void {
   // Before `refresh` runs for the same event. After a full reconnect LiveKit sends the screen again: others may have taken
   // its place meanwhile, so it counts as one that has just begun.
   next.on(RoomEvent.LocalTrackPublished, (publication) => {
-    if (room === next && publication.source === lk.Track.Source.ScreenShare) {
+    if (room !== next) {
+      return;
+    }
+    if (publication.source === lk.Track.Source.ScreenShare && shows(publication.track)) {
       sharedAt = performance.now();
+    }
+    takeBackOff(next, lk).catch(() => {});
+  });
+  // LiveKit takes back only what has ended itself: the sound of a screen would go on without the picture.
+  next.on(RoomEvent.LocalTrackUnpublished, () => {
+    if (room === next) {
+      takeBackOff(next, lk).catch(() => {});
     }
   });
   for (const event of [
@@ -263,6 +351,7 @@ function wire(lk: LiveKit, next: Room): void {
     RoomEvent.ActiveSpeakersChanged,
     RoomEvent.ParticipantNameChanged,
     RoomEvent.AudioPlaybackStatusChanged,
+    RoomEvent.ConnectionStateChanged,
   ] as const) {
     next.on(event, () => {
       if (room === next) {
@@ -293,6 +382,8 @@ function wire(lk: LiveKit, next: Room): void {
   next.on(RoomEvent.Reconnected, () => {
     if (room === next) {
       useCallStore.setState({ status: "live" });
+      forgetReturn();
+      returnTimer = setTimeout(() => missScreen(next, lk), CALL_SCREEN_RETURN_MS);
       refresh();
     }
   });
@@ -311,6 +402,9 @@ function forgetRoom(): void {
   room = null;
   silenceAll();
   dropCapture();
+  forgetQuiet();
+  forgetReturn();
+  openings.clear();
   mutedScreens.clear();
 }
 
@@ -329,22 +423,29 @@ function silenceAll(): void {
 }
 
 // Joins a call: the server checks whether the person may and hands out a short-lived token (3.29), the media server
-// takes it. The microphone is on from the start; without permission for it the person listens. Leaves the call
-// the person is in first. Throws what went wrong; the call is then left again.
-export async function joinCall(place: CallPlace): Promise<void> {
+// takes it. The microphone is on from the start; without permission for it the person listens. In a call that began with
+// a screen it stays off, and the browser asks for nothing; so it does for whoever comes with their own screen (`stream`,
+// bringScreen). Leaves the call the person is in first. Throws what went wrong; the call is then left again, unless only
+// the screen did not go out.
+export async function joinCall(place: CallPlace, stream: MediaStream | null = null): Promise<void> {
   const state = useCallStore.getState();
-  if (state.place?.callId === place.callId && state.status !== "idle") {
-    return;
+  if (stream === null) {
+    forgetBrought();
+    if (state.place?.callId === place.callId && state.status !== "idle") {
+      return;
+    }
   }
-  const left = leaveCall();
+  const left = leave();
   const mine = attempt;
-  await left;
-  // The person left again, joined another call or closed the window in the meantime.
-  if (mine !== attempt) {
-    return;
-  }
-  useCallStore.setState({ ...IDLE, status: "joining", place, end: null });
+  // From here on, the screen goes off with the call.
+  capture = stream;
   try {
+    await left;
+    // The person left again, joined another call or closed the window in the meantime.
+    if (mine !== attempt) {
+      return;
+    }
+    useCallStore.setState({ ...IDLE, status: "joining", place, end: null });
     const [{ data }, lk] = await Promise.all([
       api.POST(TOKENS_PATH, {
         params: { path: { spaceId: place.spaceId, conversationId: place.conversationId, callId: place.callId } },
@@ -366,43 +467,111 @@ export async function joinCall(place: CallPlace): Promise<void> {
     }
     useCallStore.setState({ status: "live" });
     refresh();
-    try {
-      await open(next, "microphone");
-    } catch {
-      // The person hears the others and can switch the microphone on once it is allowed.
+    if (stream !== null) {
+      await Promise.all([
+        whileSharing(next, lk, () => {
+          refuseThirdScreen();
+          return sendScreen(next, lk, stream);
+        }),
+        refreshDevices(),
+      ]);
+      return;
+    }
+    if (!beganWithScreen(place)) {
+      try {
+        await open(next, "microphone");
+      } catch {
+        // The person hears the others and can switch the microphone on once it is allowed.
+      }
     }
     refresh();
     await refreshDevices();
   } catch (error) {
     if (mine === attempt) {
-      await leaveCall();
+      if (!(error instanceof CallProblem)) {
+        await leave();
+      }
       throw error;
     }
   }
 }
 
-// Turns the microphone or the camera on, after the desktop app has asked the person (allowDevices).
-async function open(own: Room, device: "microphone" | "camera"): Promise<void> {
-  if (!(await allowDevices())) {
-    throw new CallProblem("refused");
-  }
-  // The person has left the call meanwhile, or closed the window: no device opens for it any more. A camera that was
-  // opening already is sent to nobody and goes off within 15 seconds (docs/specification.md 3.29).
-  if (room !== own) {
+// Shares the screen where the person is in no call (3.29): the browser asks for it first, and only what comes after
+// starts anything. `begin` starts the call, or names the one that runs; null: it has said itself what went wrong. The
+// screen goes off at once when a step fails, and when the person joins another call, signs out or closes the window.
+export async function bringScreen(begin: () => Promise<CallPlace | null>): Promise<void> {
+  if (brought !== null) {
     return;
   }
-  if (device === "microphone") {
-    await own.localParticipant.setMicrophoneEnabled(true);
-  } else {
-    await own.localParticipant.setCameraEnabled(true);
+  const mine: Brought = { stream: null };
+  brought = mine;
+  try {
+    // Nothing that takes time comes before this (captureScreen).
+    const stream = await captureScreen().catch((error: unknown) => {
+      if (!choseNoScreen(error)) {
+        throw new CallProblem("screen");
+      }
+      return null;
+    });
+    if (stream === null) {
+      return;
+    }
+    mine.stream = stream;
+    const place = brought === mine ? await begin() : null;
+    // The person has given up meanwhile, or stopped it in the browser's own bar.
+    if (place === null || brought !== mine || isOff(stream)) {
+      stopCapture(stream);
+      return;
+    }
+    brought = null;
+    await joinCall(place, stream);
+  } finally {
+    if (brought === mine) {
+      forgetBrought();
+    }
+  }
+}
+
+function forgetBrought(): void {
+  if (brought?.stream != null) {
+    stopCapture(brought.stream);
+  }
+  brought = null;
+}
+
+// Turns the microphone or the camera on, after the desktop app has asked the person (allowDevices).
+async function open(own: Room, device: "microphone" | "camera"): Promise<void> {
+  const question = Symbol(device);
+  openings.add(question);
+  try {
+    if (!(await allowDevices())) {
+      throw new CallProblem("refused");
+    }
+    // The person has left the call meanwhile, or closed the window: no device opens for it any more. A camera that was
+    // opening already is sent to nobody and goes off within 15 seconds (docs/specification.md 3.29).
+    if (room !== own) {
+      return;
+    }
+    if (device === "microphone") {
+      await own.localParticipant.setMicrophoneEnabled(true);
+    } else {
+      await own.localParticipant.setCameraEnabled(true);
+    }
+  } finally {
+    openings.delete(question);
   }
 }
 
 // Leaves the call; the media server reports it to the server, the last one out ends the call.
 export async function leaveCall(): Promise<void> {
+  forgetBrought();
+  await leave();
+}
+
+async function leave(end: CallEnd | null = null): Promise<void> {
   const current = room;
   forgetRoom();
-  useCallStore.setState({ ...IDLE, end: null });
+  useCallStore.setState({ ...IDLE, end });
   await current?.disconnect();
 }
 
@@ -456,23 +625,34 @@ export async function toggleScreen(): Promise<void> {
   }
   const own = room;
   const lk = kit;
-  try {
+  await whileSharing(own, lk, async () => {
     if (own.localParticipant.isScreenShareEnabled) {
       await endScreen(own, lk);
       return;
     }
     refuseThirdScreen();
     // Nothing that takes time comes before this (captureScreen).
-    choosingFor = own;
     const stream = await captureScreen();
     if (room !== own) {
       stopCapture(stream);
       return;
     }
+    // The one before is still on if the person chose while it was on its way out again after an outage; it may be out by
+    // now.
+    dropCapture();
     capture = stream;
+    takeBackOff(own, lk).catch(() => {});
     // Others may have begun while the person chose.
     refuseThirdScreen();
     await sendScreen(own, lk, stream);
+  });
+}
+
+// Runs what brings the person's screen into the call. If it fails, the screen is off, and the view hears why.
+async function whileSharing(own: Room, lk: LiveKit, share: () => Promise<void>): Promise<void> {
+  choosingFor = own;
+  try {
+    await share();
   } catch (error) {
     // The person left the call meanwhile: their screen is off, and there is nothing to say.
     if (room !== own) {
@@ -505,39 +685,46 @@ function refuseThirdScreen(): void {
 
 async function sendScreen(own: Room, lk: LiveKit, stream: MediaStream): Promise<void> {
   const { ScreenShare, ScreenShareAudio } = lk.Track.Source;
-  const stopped = () => stream.getVideoTracks().every((track) => track.readyState === "ended");
-  // Picture and sound are both waited for, even if one of them fails: what went out afterwards would stay.
-  const sent = stopped()
-    ? []
-    : await Promise.allSettled(
-        stream.getTracks().map((track) =>
-          own.localParticipant.publishTrack(track, {
-            source: track.kind === "video" ? ScreenShare : ScreenShareAudio,
-          }),
-        ),
-      );
-  // The person may have stopped it in the browser's own bar before it was out: while the call reconnects, that takes a
-  // moment, and LiveKit listens for the end of a track only afterwards.
-  if (stopped()) {
-    if (room === own) {
-      await endScreen(own, lk);
+  try {
+    await sendCapture(stream, (track) =>
+      own.localParticipant.publishTrack(track, {
+        source: track.kind === "video" ? ScreenShare : ScreenShareAudio,
+      }),
+    );
+  } catch (error) {
+    // Otherwise the page has turned it off itself meanwhile, and said why (takesScreenBack).
+    if (capture === stream) {
+      throw error;
     }
-    return;
   }
-  const failed = sent.find((result) => result.status === "rejected");
-  if (failed !== undefined) {
-    throw failed.reason;
-  }
+  // The sound may be out although the person stopped the screen before its picture was.
+  await takeBackOff(own, lk).catch(() => {});
 }
 
 async function endScreen(own: Room, lk: LiveKit): Promise<void> {
   dropCapture();
+  await takeBackOff(own, lk);
+}
+
+// Whether this is the picture or the sound of what the person shows, and still on.
+function shows(track: Track | undefined): boolean {
+  return (
+    capture !== null &&
+    !isOff(capture) &&
+    capture.getTracks().some((one) => one === track?.mediaStreamTrack && one.readyState === "live")
+  );
+}
+
+// Takes back every screen the others see of the person that is off, or that another one has replaced. LiveKit also
+// sends one that went off on its way out: while the call reconnects, that takes a moment, and LiveKit listens for the
+// end of a track only afterwards.
+async function takeBackOff(own: Room, lk: LiveKit): Promise<void> {
   const local = own.localParticipant;
-  // Both at once: the sound goes even if taking the picture back fails.
+  const { ScreenShare, ScreenShareAudio } = lk.Track.Source;
+  // All at once: the sound goes even if taking the picture back fails.
   await Promise.all(
-    [lk.Track.Source.ScreenShare, lk.Track.Source.ScreenShareAudio].map(async (source) => {
-      const track = local.getTrackPublication(source)?.track;
-      if (track !== undefined) {
+    [...local.trackPublications.values()].map(async ({ source, track }) => {
+      if ((source === ScreenShare || source === ScreenShareAudio) && track !== undefined && !shows(track)) {
         await local.unpublishTrack(track);
       }
     }),
@@ -600,9 +787,9 @@ export function takeWantedCall(callId: string): boolean {
   return true;
 }
 
-// The view has said that the person's screen went back.
-export function forgetTakenBack(): void {
-  useCallStore.setState({ screenTakenBack: false });
+// The view has said why the person's screen is off.
+export function forgetScreenGone(): void {
+  useCallStore.setState({ screenGone: null });
 }
 
 // The view has said why the person is out of the call.

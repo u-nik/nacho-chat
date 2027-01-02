@@ -72,9 +72,14 @@ interface ConnectionWindow {
 
 /** To be called before the page loads. */
 export async function callConnection(page: Page, guard: PageGuard): Promise<CallConnection> {
-  // livekit-client logs every attempt that fails, and that the media server no longer knows the person.
+  // livekit-client logs every attempt that fails, what it could not agree on with the media server meanwhile, and that the
+  // media server no longer knows the person.
   guard.allowConsole(/^Websocket got closed during a \(re\)connection attempt/);
+  guard.allowConsole(/^NegotiationError: negotiation timed out/);
   guard.allowConsole(/^Received leave request while trying to \(re\)connect/);
+  // `cut` may close the connection while the two are still agreeing on something.
+  guard.allowConsole(/^unable to set answer/);
+  guard.allowConsole(/^NegotiationError: Failed to execute 'setRemoteDescription'.*signalingState is 'closed'/);
   let down = false;
   let refused = () => {};
   const open = new Set<WebSocketRoute>();
@@ -126,8 +131,10 @@ export interface Picker {
   answer: (choice: "screen" | "cancel") => Promise<void>;
   /** How often the page has asked. */
   asked: () => Promise<number>;
-  /** Stops what was chosen last, as "Stop sharing" in the browser's own bar does. */
-  stop: () => Promise<void>;
+  /** Stops what was chosen last, as "Stop sharing" in the browser's own bar does, or only its picture. */
+  stop: (what?: "all" | "picture") => Promise<void>;
+  /** The window that was chosen last is minimized, and with `false` is back: its picture is away for as long. */
+  minimize: (away?: boolean) => Promise<void>;
 }
 
 interface PickerWindow {
@@ -208,14 +215,24 @@ export async function fakePicker(page: Page, label: string, { sound = false } = 
         (window as unknown as PickerWindow).nachoE2ePicker.answer?.(answer);
       }, choice),
     asked: () => page.evaluate(() => (window as unknown as PickerWindow).nachoE2ePicker.asked),
-    stop: () =>
-      page.evaluate(() => {
-        for (const track of (window as unknown as PickerWindow).nachoE2ePicker.chosen?.getTracks() ?? []) {
+    stop: (what = "all") =>
+      page.evaluate((all) => {
+        const { chosen } = (window as unknown as PickerWindow).nachoE2ePicker;
+        for (const track of (all ? chosen?.getTracks() : chosen?.getVideoTracks()) ?? []) {
           track.stop();
           // The browser says so only if it was not the page that stopped it.
           track.dispatchEvent(new Event("ended"));
         }
-      }),
+      }, what === "all"),
+    minimize: (away = true) =>
+      page.evaluate(
+        (event) => {
+          for (const track of (window as unknown as PickerWindow).nachoE2ePicker.chosen?.getVideoTracks() ?? []) {
+            track.dispatchEvent(new Event(event));
+          }
+        },
+        away ? "mute" : "unmute",
+      ),
   };
 }
 

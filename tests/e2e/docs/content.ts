@@ -64,6 +64,8 @@ export interface Content {
   drafts: { direct: string; thread: string };
   composer: { bold: string; rest: string };
   clip: string;
+  /** What somebody writes before they share their screen. */
+  sharedScreen: string;
   /** What a message of Deniz said, the first text first. */
   edited: [string, string, string];
   offerName: string;
@@ -197,6 +199,7 @@ const en: Content = {
   },
   composer: { bold: "Done:", rest: " the header now fits every phone, from 360 pixels up. :nacho:" },
   clip: "What we agreed with Harbor Print, in a few words:",
+  sharedScreen: "The new start page is ready. Have a look, I’ll show it to you.",
   edited: [
     "Workshop with Harbor Print: **Tuesday** at 10:00, big meeting room. Please bring your drafts.",
     "Workshop with Harbor Print: **Wednesday** at 10:00, big meeting room. Please bring your drafts.",
@@ -337,6 +340,7 @@ const de: Content = {
   },
   composer: { bold: "Erledigt:", rest: " Der Kopf passt jetzt auf jedes Telefon, ab 360 Pixeln Breite. :nacho:" },
   clip: "Was wir mit Hafendruck vereinbart haben, in wenigen Worten:",
+  sharedScreen: "Die neue Startseite ist fertig. Schaut mal rein, ich zeige sie euch.",
   edited: [
     "Workshop mit Hafendruck: **Dienstag** um 10 Uhr im großen Besprechungsraum. Bringt bitte eure Entwürfe mit.",
     "Workshop mit Hafendruck: **Mittwoch** um 10 Uhr im großen Besprechungsraum. Bringt bitte eure Entwürfe mit.",

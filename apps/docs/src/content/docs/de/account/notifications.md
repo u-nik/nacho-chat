@@ -13,7 +13,7 @@ Ohne dass du etwas änderst, benachrichtigt dich Nacho über
 - Erwähnungen von dir, von einer deiner Gruppen, `@channel` und `@here` in Channels,
 - Antworten in [Threads](../messages/threads.md), denen du folgst,
 - Nachrichten mit einem [deiner Schlüsselwörter](#über-eigene-schlüsselwörter-benachrichtigt-werden),
-- Anrufe in Direktnachrichten und
+- Anrufe und geteilte Bildschirme in Direktnachrichten und
 - [gespeicherte Nachrichten](../messages/saved.md), deren Erinnerung fällig ist.
 
 Andere Nachrichten in Channels machen den Channel in der Seitenleiste nur fett.

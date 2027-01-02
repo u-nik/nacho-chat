@@ -2,8 +2,8 @@
 -- a call afterwards (what the media server reports, its end) holds the lock of the call, and then that of its message.
 
 -- name: CreateCall :one
-insert into calls (space_id, id, conversation_id, message_id, started_by)
-values (@space_id, @id, @conversation_id, @message_id, @started_by)
+insert into calls (space_id, id, conversation_id, message_id, started_by, started_with)
+values (@space_id, @id, @conversation_id, @message_id, @started_by, @started_with)
 returning *;
 
 -- name: GetRunningCall :one
@@ -170,7 +170,7 @@ order by joined_at, member_id;
 
 -- name: ListRunningCallsOfConversations :many
 -- The calls that run in the conversations, with who is in each now, in the order they joined.
-select c.id, c.conversation_id, c.message_id, c.started_at, c.ended_at,
+select c.id, c.conversation_id, c.message_id, c.started_at, c.ended_at, c.started_with,
        coalesce(array_agg(p.member_id order by p.joined_at, p.member_id) filter (where p.present), '{}')::uuid[] as present,
        count(p.member_id)::integer as people
 from calls c
@@ -182,7 +182,7 @@ group by c.space_id, c.id;
 
 -- name: ListCallsOfMessages :many
 -- The calls whose entries in the history the messages are, with how many people took part.
-select c.id, c.conversation_id, c.message_id, c.started_at, c.ended_at,
+select c.id, c.conversation_id, c.message_id, c.started_at, c.ended_at, c.started_with,
        coalesce(array_agg(p.member_id order by p.joined_at, p.member_id) filter (where p.present), '{}')::uuid[] as present,
        count(p.member_id)::integer as people
 from calls c

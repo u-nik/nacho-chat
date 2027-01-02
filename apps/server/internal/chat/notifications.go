@@ -253,9 +253,10 @@ func (s *Service) notificationView(ctx context.Context, scope *tenant.Scope, who
 		ThreadRootId:   note.ThreadRootID,
 		CreatedAt:      note.CreatedAt,
 	}
-	// The entry of a call that still runs offers to join it.
+	// The entry of a call that still runs offers to join it, or to watch the screen it began with.
 	if shown.Call != nil && shown.Call.EndedAt == nil {
 		result.CallId = &shown.Call.Id
+		result.CallStartedWith = shown.Call.StartedWith
 	}
 	return result, nil
 }

@@ -3,8 +3,10 @@ import test from "node:test";
 import { CALL_SCREEN_SETTLE_MS } from "../../src/constants/chat.ts";
 import {
   arrangeScreens,
+  beganWithScreen,
   callMinutes,
   callsOnPage,
+  fallsQuiet,
   gridColumns,
   keptChoice,
   offersCall,
@@ -13,6 +15,7 @@ import {
   screenClick,
   screenOrder,
   screensInTheWay,
+  sendsAnything,
   shownScreens,
   takesScreenBack,
 } from "../../src/lib/calls.ts";
@@ -203,4 +206,36 @@ test("a call in a direct message rings for whoever is not in it yet, while someb
   assert.equal(ringsFor(conversation({ call: call({ endedAt: "2030-03-05T12:10:00Z" }) }), ME.id, null), false);
   // Another call of the person's does not keep this one from ringing.
   assert.equal(ringsFor(conversation(), ME.id, "k2"), true);
+});
+
+test("a call that began with a screen rings for nobody; one of an earlier release names no beginning and rings", () => {
+  const begun = (startedWith) => conversation({ call: call({ startedWith }) });
+  assert.equal(ringsFor(begun("screen"), ME.id, null), false);
+  assert.equal(ringsFor(begun("voice"), ME.id, null), true);
+  assert.equal("startedWith" in call(), false);
+  assert.equal(beganWithScreen(call()), false);
+  assert.equal(beganWithScreen(call({ startedWith: "screen" })), true);
+  assert.equal(beganWithScreen(null), false);
+});
+
+test("a call that began with a screen falls quiet once nobody sends anything, any other goes on", () => {
+  const [silent, sending] = [{ sending: false }, { sending: true }];
+  const shared = call({ startedWith: "screen" });
+  assert.equal(fallsQuiet(shared, [silent, silent]), true);
+  // The person alone, as after the one who shared has left.
+  assert.equal(fallsQuiet(shared, [silent]), true);
+  assert.equal(fallsQuiet(shared, [silent, sending]), false);
+  assert.equal(fallsQuiet(call({ startedWith: "voice" }), [silent]), false);
+  assert.equal(fallsQuiet(call(), [silent]), false);
+  assert.equal(fallsQuiet(null, []), false);
+});
+
+test("a screen counts as sent while its window is minimized, microphone and camera only while they are on", () => {
+  const [on, off] = [{ isMuted: false }, { isMuted: true }];
+  assert.equal(sendsAnything(undefined, undefined, undefined), false);
+  assert.equal(sendsAnything(on, undefined, undefined), true);
+  assert.equal(sendsAnything(off, undefined, undefined), true);
+  assert.equal(sendsAnything(undefined, on, off), true);
+  assert.equal(sendsAnything(undefined, off, on), true);
+  assert.equal(sendsAnything(undefined, off, off), false);
 });

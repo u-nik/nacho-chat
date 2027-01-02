@@ -24,7 +24,11 @@ func (s *Server) StartCall(ctx context.Context, request openapi.StartCallRequest
 	if err != nil {
 		return nil, err
 	}
-	call, created, err := s.chat.StartCall(ctx, who.Principal(), request.SpaceId, request.ConversationId)
+	var given openapi.NewCall
+	if request.Body != nil {
+		given = *request.Body
+	}
+	call, created, err := s.chat.StartCall(ctx, who.Principal(), request.SpaceId, request.ConversationId, given)
 	if err != nil {
 		return nil, err
 	}

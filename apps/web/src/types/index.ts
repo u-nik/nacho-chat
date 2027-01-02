@@ -73,6 +73,7 @@ export type {
   AcknowledgementState,
   ActivityEntry,
   ActivityList,
+  Call,
   Command,
   CommandReply,
   CommandResult,

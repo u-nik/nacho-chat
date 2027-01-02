@@ -355,6 +355,8 @@ takes: no history, nothing the code says at first glance, nothing the specificat
   `allowDevices` (`src/lib/desktop.ts`): the desktop app asks the person there and refuses a page that skips it.
 - Only `src/lib/screen-capture.ts` asks for a screen, and nothing that takes time comes between the click and it: Safari
   and Firefox refuse the choice after an `await`. Whoever gets the capture stops it in every way that leads to no share.
+  Outside a call that is `bringScreen` (`src/lib/call-session.ts`): it holds the capture until `joinCall` takes it over,
+  and the start of the call is a callback that runs only after the choice.
   How many screens a call shows, which of them large, and who takes theirs back are pure functions in `src/lib/calls.ts`.
 - Audio and video of messages play only in `MediaPlayer` (`src/components/files/`), never through `autoPlay`:
   `src/lib/playback.ts` knows what plays in the tab and stops it for the next one. The row of the history that plays

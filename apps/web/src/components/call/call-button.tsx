@@ -1,12 +1,10 @@
 import { Phone } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { useCallStore } from "@/lib/call-session";
-import { offersCall, runningCall } from "@/lib/calls";
-import { callsHere } from "@/lib/calls-here";
-import { isOwnChat } from "@/lib/conversations";
+import { beganWithScreen, runningCall } from "@/lib/calls";
 import { useMessages } from "@/messages";
 import type { Conversation, Space } from "@/types";
 import { useCallActions } from "./use-call-actions";
+import { useCallOffer } from "./use-call-offer";
 
 interface CallButtonProps {
   space: Space;
@@ -16,18 +14,16 @@ interface CallButtonProps {
   leave?: () => Promise<boolean>;
 }
 
-// Starts a call in the conversation's header, or joins the one that runs there. Whoever is in it has the call's own
-// view above the history instead, and nobody calls themselves.
+// Starts a call in the conversation's header, or joins the one that runs there.
 export function CallButton({ space, conversation, leave }: CallButtonProps) {
   const texts = useMessages().call;
   const actions = useCallActions(space);
-  const inside = useCallStore((state) => state.place?.conversationId === conversation.id);
-  if (!offersCall(conversation, callsHere) || isOwnChat(conversation) || inside) {
+  if (!useCallOffer(conversation)) {
     return null;
   }
   const call = runningCall(conversation);
-  const label = call === null ? texts.start : texts.joinCall;
-  const enter = () => (call === null ? actions.start(conversation) : actions.join(conversation, call.id));
+  const label = call === null ? texts.start : beganWithScreen(call) ? texts.shared.join : texts.joinCall;
+  const enter = () => (call === null ? actions.start(conversation) : actions.join(conversation, call));
   if (leave !== undefined) {
     return (
       <Button

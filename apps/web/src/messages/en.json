@@ -1504,11 +1504,19 @@
     "start": "Start a call",
     "join": "Join",
     "joinCall": "Join the call",
+    "watch": "Watch",
     "running": "Call in progress",
     "people": "{count, plural, one {# person} other {# people}}",
     "started": "started a call",
     "entry": "Call",
     "summary": "{people, plural, =0 {Call, nobody joined} one {Call, {minutes, plural, =0 {under a minute} one {# minute} other {# minutes}}, # person} other {Call, {minutes, plural, =0 {under a minute} one {# minute} other {# minutes}}, # people}}",
+    "shared": {
+      "join": "Watch the shared screen",
+      "running": "Screen sharing",
+      "started": "is sharing the screen",
+      "ended": "shared the screen",
+      "summary": "{people, plural, =0 {Screen not shared} one {Screen shared, {minutes, plural, =0 {under a minute} one {# minute} other {# minutes}}, # person} other {Screen shared, {minutes, plural, =0 {under a minute} one {# minute} other {# minutes}}, # people}}"
+    },
     "microphoneOn": "Turn the microphone off",
     "microphoneOff": "Turn the microphone on",
     "cameraOn": "Turn the camera off",
@@ -1542,6 +1550,7 @@
     "dismiss": "Later",
     "startFailed": "The call was not started",
     "joinFailed": "You did not join the call",
+    "shareFailed": "The screen was not shared",
     "problem": {
       "microphone": "The microphone cannot be turned on. Allow it in the browser.",
       "camera": "The camera cannot be turned on. Allow it in the browser.",
@@ -1554,11 +1563,15 @@
       "camera": "The camera cannot be turned on. Allow it for Nacho in the privacy settings of the system."
     },
     "screenTaken": "{names} are sharing their screens right now. At most two people share at a time: wait until one of them stops.",
-    "screenTakenBack": "Your screen is no longer shared: at most two people share at a time, and there was one too many. You can try again.",
+    "screenGone": {
+      "taken_back": "Your screen is no longer shared: at most two people share at a time, and there was one too many. You can try again.",
+      "lost": "Your screen is no longer shared: the connection was lost for a while. You can try again."
+    },
     "end": {
       "removed": "You are no longer in this call: the conversation is no longer yours, or you are signed out.",
       "ended": "The call has ended.",
-      "lost": "The connection to the call broke off."
+      "lost": "The connection to the call broke off.",
+      "quiet": "You have left: nobody shared a screen or spoke any more."
     }
   },
   "pins": {

@@ -1504,11 +1504,19 @@
     "start": "Anruf starten",
     "join": "Beitreten",
     "joinCall": "Dem Anruf beitreten",
+    "watch": "Ansehen",
     "running": "Anruf läuft",
     "people": "{count, plural, one {# Person} other {# Personen}}",
     "started": "hat einen Anruf gestartet",
     "entry": "Anruf",
     "summary": "{people, plural, =0 {Anruf, niemand ist beigetreten} one {Anruf, {minutes, plural, =0 {unter einer Minute} one {# Minute} other {# Minuten}}, # Person} other {Anruf, {minutes, plural, =0 {unter einer Minute} one {# Minute} other {# Minuten}}, # Personen}}",
+    "shared": {
+      "join": "Geteilten Bildschirm ansehen",
+      "running": "Geteilter Bildschirm",
+      "started": "teilt den Bildschirm",
+      "ended": "hat den Bildschirm geteilt",
+      "summary": "{people, plural, =0 {Bildschirm nicht geteilt} one {Bildschirm geteilt, {minutes, plural, =0 {unter einer Minute} one {# Minute} other {# Minuten}}, # Person} other {Bildschirm geteilt, {minutes, plural, =0 {unter einer Minute} one {# Minute} other {# Minuten}}, # Personen}}"
+    },
     "microphoneOn": "Mikrofon ausschalten",
     "microphoneOff": "Mikrofon einschalten",
     "cameraOn": "Kamera ausschalten",
@@ -1542,6 +1550,7 @@
     "dismiss": "Später",
     "startFailed": "Der Anruf wurde nicht gestartet",
     "joinFailed": "Du bist dem Anruf nicht beigetreten",
+    "shareFailed": "Der Bildschirm wurde nicht geteilt",
     "problem": {
       "microphone": "Das Mikrofon lässt sich nicht einschalten. Erlaube es im Browser.",
       "camera": "Die Kamera lässt sich nicht einschalten. Erlaube sie im Browser.",
@@ -1554,11 +1563,15 @@
       "camera": "Die Kamera lässt sich nicht einschalten. Erlaube sie Nacho in den Datenschutzeinstellungen des Systems."
     },
     "screenTaken": "{names} teilen gerade den Bildschirm. Es teilen höchstens zwei Personen gleichzeitig: Warte, bis jemand aufhört.",
-    "screenTakenBack": "Dein Bildschirm wird nicht mehr geteilt: Es teilen höchstens zwei Personen gleichzeitig, und es war einer zu viel. Du kannst es noch einmal versuchen.",
+    "screenGone": {
+      "taken_back": "Dein Bildschirm wird nicht mehr geteilt: Es teilen höchstens zwei Personen gleichzeitig, und es war einer zu viel. Du kannst es noch einmal versuchen.",
+      "lost": "Dein Bildschirm wird nicht mehr geteilt: Die Verbindung war eine Weile weg. Du kannst es noch einmal versuchen."
+    },
     "end": {
       "removed": "Du bist nicht mehr in diesem Anruf: Die Konversation gehört dir nicht mehr, oder du bist abgemeldet.",
       "ended": "Der Anruf ist beendet.",
-      "lost": "Die Verbindung zum Anruf ist abgebrochen."
+      "lost": "Die Verbindung zum Anruf ist abgebrochen.",
+      "quiet": "Du bist nicht mehr dabei: Niemand hat mehr einen Bildschirm geteilt oder gesprochen."
     }
   },
   "pins": {

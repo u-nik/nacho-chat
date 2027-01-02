@@ -39,7 +39,7 @@ export function useAnnouncement(
       const priority = shownPriority(arrived.priority);
       const heard = {
         author: memberLabel(arrived.author, texts.members.deletedAccount),
-        // A message without text carries files, or deletes itself: the announcement then says so.
+        // A message without text carries files, deletes itself or is the entry of a call: the announcement says so.
         text:
           body === ""
             ? withoutText(shown, texts)

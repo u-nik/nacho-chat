@@ -192,6 +192,7 @@ type Call struct {
 	StartedBy      uuid.UUID
 	StartedAt      time.Time
 	EndedAt        *time.Time
+	StartedWith    string
 }
 
 type CallJoin struct {

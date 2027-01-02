@@ -37,6 +37,28 @@ export function runningCall(conversation: { call?: Call | null }): Call | null {
   return call !== null && call.endedAt === null ? call : null;
 }
 
+type Begun = { startedWith?: Schemas["CallStart"] | undefined };
+
+// Whether a call began with somebody's screen (3.29): people watch it, and nobody is rung. A pod of an earlier release
+// does not say; the call then counts as an ordinary one.
+export function beganWithScreen(call: Begun | null | undefined): boolean {
+  return call?.startedWith === "screen";
+}
+
+type Published = { isMuted: boolean } | undefined;
+
+// Whether somebody in a call has something on. A screen counts for as long as it is out: the browser may mute one while
+// its window is minimized, and whoever stops sharing takes it back.
+export function sendsAnything(screen: Published, microphone: Published, camera: Published): boolean {
+  return screen !== undefined || [microphone, camera].some((track) => track !== undefined && !track.isMuted);
+}
+
+// Whether a call that began with a screen has nothing left to see or hear: nobody in it has a screen, microphone or
+// camera on. Whoever is still in it after CALL_QUIET_MS leaves. Any other call goes on in silence.
+export function fallsQuiet(call: Begun | null, people: readonly { sending: boolean }[]): boolean {
+  return beganWithScreen(call) && !people.some((person) => person.sending);
+}
+
 // How long a call took, in whole minutes; a call that is still running counts up to `now`.
 export function callMinutes(call: Pick<Call, "startedAt" | "endedAt">, now: number): number {
   const end = call.endedAt === null ? now : Date.parse(call.endedAt);
@@ -60,7 +82,8 @@ export function screenOrder(
 }
 
 // Whose screens the call shows: the first ones that began, never more than CALL_SCREENS_MAX, even if a changed client
-// sends another one. A screen whose picture has not arrived yet keeps its place and is left out.
+// sends another one. A screen without a picture, one that has not arrived yet or whose window is minimized, keeps its
+// place and is left out.
 export function shownScreens<T extends { id: string; screen: unknown }>(
   people: readonly T[],
   order: readonly string[],
@@ -133,7 +156,7 @@ export function screenClick<T extends Screen>(
 }
 
 // A call in a direct message rings for whoever is not in it while somebody else is: the one who started it joins
-// right away. The page rings once per call (CallRinging).
+// right away. A call that began with a screen rings for nobody. The page rings once per call (CallRinging).
 export function ringsFor(
   conversation: { kind: Schemas["ConversationKind"]; call?: Call | null },
   memberId: string,
@@ -142,6 +165,7 @@ export function ringsFor(
   const call = runningCall(conversation);
   return (
     call !== null &&
+    !beganWithScreen(call) &&
     (conversation.kind === "dm" || conversation.kind === "group_dm") &&
     inCall !== call.id &&
     call.present.length > 0 &&

@@ -47,6 +47,42 @@ export function stopCapture(stream: MediaStream): void {
   }
 }
 
+export function isOff(stream: MediaStream): boolean {
+  return stream.getVideoTracks().every((track) => track.readyState === "ended");
+}
+
+// Sends the picture and the sound of a screen, and waits for both, even if one of them fails. Throws what went wrong,
+// unless the person stopped the screen in the browser's own bar meanwhile. The browser reports an end only then, not
+// where a script stops the track, as livekit-client may when it gives up on one. The sound goes off with the picture.
+export async function sendCapture(
+  stream: MediaStream,
+  send: (track: MediaStreamTrack) => Promise<unknown>,
+): Promise<void> {
+  if (isOff(stream)) {
+    stopCapture(stream);
+    return;
+  }
+  let stopped = false;
+  for (const picture of stream.getVideoTracks()) {
+    picture.addEventListener(
+      "ended",
+      () => {
+        stopped = true;
+      },
+      { once: true },
+    );
+  }
+  const sent = await Promise.allSettled(stream.getTracks().map(send));
+  if (stopped) {
+    stopCapture(stream);
+    return;
+  }
+  const failed = sent.find((result) => result.status === "rejected");
+  if (failed !== undefined) {
+    throw failed.reason;
+  }
+}
+
 // Whoever cancels the browser's choice of screen has changed their mind: that is no problem.
 export function choseNoScreen(error: unknown): boolean {
   return error instanceof Error && error.name === "NotAllowedError";

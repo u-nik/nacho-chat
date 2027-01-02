@@ -9,6 +9,7 @@ import { ReactionEmoji } from "@/components/message/reaction-emoji";
 import { ViaMark } from "@/components/message/via-mark";
 import { Badge } from "@/components/ui/badge";
 import { THREAD_SUMMARY_LENGTH } from "@/constants/chat";
+import { beganWithScreen } from "@/lib/calls";
 import { formatDateTime, formatRecent } from "@/lib/format";
 import { said, withoutText } from "@/lib/forwarding";
 import { knownCodeRanges } from "@/lib/markdown-syntax";
@@ -82,7 +83,7 @@ export function ActivityRow({
                       </span>{" "}
                     </>
                   )}
-                  {what(entry, texts, messages.call.started)}
+                  {what(entry, texts, messages.call)}
                 </>
               ) : (
                 <>
@@ -143,10 +144,7 @@ function textOf(
   if (shown.body !== "") {
     return decodeMentions(shown.body, shown.mentions, channelName, knownCodeRanges, shown.groupMentions).text;
   }
-  if (message.kind === "call") {
-    return reactions === null ? null : messages.call.entry;
-  }
-  return withoutText(shown, messages);
+  return message.kind === "call" && reactions === null ? null : withoutText(shown, messages);
 }
 
 // The server names three of those who reacted; if there are more, two and how many others.
@@ -160,10 +158,13 @@ function shownReactors({ members, memberCount }: NonNullable<ActivityEntry["reac
 function what(
   { kind, message }: ActivityEntry,
   texts: ReturnType<typeof useMessages>["activity"],
-  startedCall: string,
+  calls: ReturnType<typeof useMessages>["call"],
 ): string {
   if (message.kind === "call") {
-    return startedCall;
+    if (!beganWithScreen(message.call)) {
+      return calls.started;
+    }
+    return message.call?.endedAt === null ? calls.shared.started : calls.shared.ended;
   }
   switch (kind) {
     case "mention":

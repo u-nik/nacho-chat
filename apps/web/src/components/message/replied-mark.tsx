@@ -23,15 +23,20 @@ export function RepliedMark({ spaceId, root, onOpen }: RepliedMarkProps) {
   // Read only: the sidebar holds the person's conversations; here they name the channels a text refers to.
   const { data: conversations } = useQuery({ ...conversationQueries.list(spaceId), enabled: false });
   const channelName = (id: string) => conversations?.items.find((entry) => entry.id === id)?.name ?? null;
-  // A message without text carries files, unless it is the entry of a call.
+  // A message without text carries files, or is the entry of a call.
   const text =
     root.deletedAt !== null
       ? messages.message.deleted
-      : root.kind === "call"
-        ? messages.call.entry
-        : root.body === ""
-          ? withoutText({ attachments: { length: root.attachmentCount } }, messages)
-          : decodeMentions(root.body, named.mentions, channelName, knownCodeRanges, named.groupMentions).text;
+      : root.body === ""
+        ? withoutText(
+            {
+              kind: root.kind,
+              call: { startedWith: root.callStartedWith },
+              attachments: { length: root.attachmentCount },
+            },
+            messages,
+          )
+        : decodeMentions(root.body, named.mentions, channelName, knownCodeRanges, named.groupMentions).text;
   return (
     <button
       type="button"

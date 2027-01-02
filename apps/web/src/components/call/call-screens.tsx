@@ -1,6 +1,7 @@
-import { type ReactNode, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { CallPerson } from "@/lib/call-session";
 import { arrangeScreens, gridColumns, keptChoice, screenClick } from "@/lib/calls";
+import { keepFocusIn } from "@/lib/focus";
 import { cn } from "@/lib/utils";
 import { useMessages } from "@/messages";
 import { CallScreen } from "./call-screen";
@@ -21,6 +22,8 @@ export function CallScreens({ screens, children, tiles }: CallScreensProps) {
   const texts = useMessages().call;
   const area = useRef<HTMLDivElement>(null);
   const narrow = useNarrowCall(area);
+  // A screen's buttons go with it, and the one that enlarges it once there is nothing to enlarge.
+  useEffect(() => (area.current === null ? undefined : keepFocusIn(area.current)), []);
   const [chosen, setChosen] = useState<string | null>(null);
   const kept = keptChoice(screens, chosen);
   if (kept !== chosen) {
