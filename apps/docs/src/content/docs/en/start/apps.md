@@ -50,7 +50,7 @@ Good to know:
 - The app can remember several installations and shows one at a time.
 - “Start at login” in the menu of the app lets it start with your computer, with its window hidden.
 - Links that begin with `nacho://` open in the app.
-- On macOS, you can also [call](../messages/calls.md) and [record clips](../messages/clips.md) in the app. On Windows and Linux, use the browser for that; clips play in the app everywhere.
+- On macOS, you can also [call](../messages/calls.md), [record clips](../messages/clips.md) and [share your screen](#share-your-screen-on-macos) in the app. On Windows and Linux, use the browser for that; clips play in the app everywhere.
 
 ### Microphone and camera on macOS
 
@@ -59,8 +59,16 @@ The first time you record a clip or join a call, the app asks “Allow chat.exam
 - After “Don’t Allow”, nothing is recorded, and in a call you only listen. The app asks again the next time you try.
 - If macOS does not give the app access, turn on Nacho in the system settings under “Privacy & Security”, in “Microphone” and in “Camera”.
 - Closing the window leaves a call and ends a recording. What you have recorded until then waits at the composer. If you minimize the window, the call goes on.
-- You cannot share your screen from the app. You see a screen that somebody else shares.
 - If the buttons to record and the phone are missing on macOS, your app or your installation is from before this was possible. [Update](#updates) the app first.
+
+### Share your screen on macOS
+
+From macOS 15 on, you share your screen in the app as in the browser, [in a call](../messages/calls.md#during-the-call) and [without one](../messages/calls.md#share-your-screen-without-a-call). macOS asks every time which window or screen the others may see. There is nothing to allow beforehand.
+
+- If you cancel, nothing is shared. macOS asks again the next time you click.
+- The others see your screen without its sound. To share sound as well, use a browser that can do that.
+- Closing the window of the app ends the sharing. If you minimize it, the sharing goes on.
+- If the phone is there but the button to share is missing, your macOS is older than version 15, or your app or your installation is from before this was possible. [Update](#updates) the app first, or use the browser. You can watch the screens of others all the same. If the phone is missing too, see [the possible reasons](../messages/calls.md#if-something-does-not-work).
 
 ### Updates
 

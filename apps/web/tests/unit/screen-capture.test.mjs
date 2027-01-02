@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { choseNoScreen, screenOptions, sendCapture } from "../../src/lib/screen-capture.ts";
+import { captureScreen, choseNoScreen, screenOptions, sendCapture } from "../../src/lib/screen-capture.ts";
 
 const CHROME =
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36";
 const FIREFOX = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:140.0) Gecko/20100101 Firefox/140.0";
+// The web view of the desktop app on macOS 27.3, which is Safari's engine without its name.
+const DESKTOP_APP = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)";
 const safari = (version) =>
   `Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/${version} Safari/605.1.15`;
 
@@ -26,11 +28,9 @@ test("a screen has at most 1080p, said in the way each browser takes it", () => 
   const ideal = { width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: 30 };
   assert.deepEqual(screenOptions({}, CHROME).video, ideal);
   assert.deepEqual(screenOptions({}, FIREFOX).video, ideal);
-  assert.deepEqual(screenOptions({}, safari("26.1")).video, {
-    width: { max: 1920 },
-    height: { max: 1080 },
-    frameRate: 30,
-  });
+  const max = { width: { max: 1920 }, height: { max: 1080 }, frameRate: 30 };
+  assert.deepEqual(screenOptions({}, safari("26.1")).video, max);
+  assert.deepEqual(screenOptions({}, DESKTOP_APP).video, max);
   assert.equal(screenOptions({}, safari("17.4.1")).video, true);
 });
 
@@ -99,4 +99,26 @@ test("whoever cancels the browser's choice has no problem; any other failure is 
   assert.equal(choseNoScreen(new DOMException("Permission denied", "NotAllowedError")), true);
   assert.equal(choseNoScreen(new DOMException("no source", "NotFoundError")), false);
   assert.equal(choseNoScreen("NotAllowedError"), false);
+});
+
+test("a choice that the browser withdraws because the page asks again is no problem, a failed one is", async (t) => {
+  const open = [];
+  const mediaDevices = {
+    getSupportedConstraints: () => ({}),
+    getDisplayMedia: () => new Promise((_resolve, reject) => open.push(reject)),
+  };
+  const before = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+  Object.defineProperty(globalThis, "navigator", {
+    configurable: true,
+    value: { mediaDevices, userAgent: DESKTOP_APP },
+  });
+  t.after(() => Object.defineProperty(globalThis, "navigator", before));
+  const aborted = () => new DOMException("The operation was aborted.", "AbortError");
+
+  const [first, second] = [captureScreen(), captureScreen()];
+  open[0](aborted());
+  await assert.rejects(first, (error) => choseNoScreen(error));
+  // Nobody has asked again since: the browser could not capture what the person chose.
+  open[1](aborted());
+  await assert.rejects(second, (error) => error.name === "AbortError" && !choseNoScreen(error));
 });

@@ -17,7 +17,7 @@ use tauri::async_runtime::Sender;
 use tauri::image::Image;
 use tauri::ipc::CapabilityBuilder;
 use tauri::utils::config::BackgroundThrottlingPolicy;
-use tauri::webview::{Cookie, DownloadEvent, NewWindowResponse, PageLoadEvent};
+use tauri::webview::{Cookie, DownloadEvent, NewWindowResponse, PageLoadEvent, PermissionKind};
 use tauri::{AppHandle, Manager, Webview, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 use tauri_plugin_notification::NotificationExt;
 use tauri_plugin_opener::OpenerExt;
@@ -123,12 +123,16 @@ impl Shell {
         }
     }
 
-    /// Whether a window may open microphone and camera: the main window, while it shows a page of its installation, once
-    /// the person has said yes. Never a viewer, the first-run screen or an address from elsewhere, the file host's
-    /// included.
-    fn may_open_media(&self, label: &str, page: &Url) -> bool {
-        self.main.as_ref().is_some_and(|main| {
-            main.label == label && same_origin(&main.origin, page) && self.settings.allows_media(&main.origin)
+    /// Whether a window may open what the web view asks for: only the main window, while it shows a page of its
+    /// installation. Microphone and camera take the person's yes as well, the screen a system where the app offers it
+    /// (`shares_screen`). Never a viewer, the first-run screen or an address from elsewhere, the file host's included.
+    /// macOS does not ask the app about the screen (src/media.rs): there, the system's picker is what protects it.
+    fn may_open(&self, kind: PermissionKind, label: &str, page: &Url, shares_screen: bool) -> bool {
+        self.main.as_ref().filter(|main| main.label == label && same_origin(&main.origin, page)).is_some_and(|main| {
+            match kind {
+                PermissionKind::DisplayCapture => shares_screen,
+                _ => self.settings.allows_media(&main.origin),
+            }
         })
     }
 
@@ -320,7 +324,7 @@ pub fn open_main(app: &AppHandle, origin: &Url, page: Option<Url>, show: bool) {
         // and the notifications. WebKit would otherwise suspend it after a few minutes (macOS 14 and later); for the
         // other web views, the bridge holds a lock (src/bridge.js).
         .background_throttling(BackgroundThrottlingPolicy::Disabled)
-        .initialization_script(bridge(origin, media::NAMED))
+        .initialization_script(bridge(origin, &media::named()))
         .build();
     match window {
         Ok(window) => {
@@ -339,7 +343,7 @@ pub fn open_main(app: &AppHandle, origin: &Url, page: Option<Url>, show: bool) {
     refresh_file_origin(app, origin.clone());
 }
 
-/// The script of the bridge for the page of an installation, with the devices it may offer clips and calls with.
+/// The script of the bridge for the page of an installation, with what it may offer clips, calls and sharing with.
 fn bridge(origin: &Url, media: &[&str]) -> String {
     BRIDGE
         .replace("__NACHO_ORIGIN__", &serde_json::json!(origin.as_str().trim_end_matches('/')).to_string())
@@ -371,7 +375,7 @@ fn window_builder<'a>(app: &'a AppHandle, label: &'a str, url: Url) -> WebviewWi
     let asked = app.clone();
     WebviewWindowBuilder::new(app, label, WebviewUrl::External(url))
         .title("Nacho")
-        .on_permission_request(move |webview, kind| media::answer(kind, may_open_media(&asked, &webview)))
+        .on_permission_request(move |webview, kind| media::answer(kind, may_open(&asked, &webview, kind)))
         .on_navigation(move |url| navigation(&navigating, url))
         .on_new_window(move |url, _| {
             new_window(&opening, url);
@@ -775,19 +779,19 @@ pub fn deliver(app: &AppHandle, request: &serde_json::Value) {
     }
 }
 
-/// The person has closed the main window. Its page goes on unseen and must not hold on to microphone and camera: it
-/// leaves a call and ends a recording (apps/web/src/lib/desktop-protocol.ts).
+/// The person has closed the main window. Its page goes on unseen and must not hold on to microphone, camera and screen:
+/// it leaves a call and ends a recording (apps/web/src/lib/desktop-protocol.ts).
 pub fn closed(app: &AppHandle) {
     deliver(app, &serde_json::json!({ "type": "closed" }));
 }
 
-/// Whether the web view may open microphone and camera now (src/media.rs, answer).
-fn may_open_media(app: &AppHandle, webview: &Webview) -> bool {
+/// Whether the web view may open what it asks for now (src/media.rs, answer).
+fn may_open(app: &AppHandle, webview: &Webview, kind: PermissionKind) -> bool {
     // Before the lock: the question goes through the main thread.
     let Ok(page) = webview.url() else {
         return false;
     };
-    lock(app).may_open_media(webview.label(), &page)
+    lock(app).may_open(kind, webview.label(), &page, media::shares_screen())
 }
 
 /// A request of the page in the window `label` for microphone and camera (src/media.rs, request).
@@ -1153,10 +1157,10 @@ mod tests {
     }
 
     #[test]
-    fn the_bridge_names_the_installation_and_the_devices() {
-        let script = bridge(&origin(), &["microphone", "camera"]);
+    fn the_bridge_names_the_installation_and_what_its_page_may_use() {
+        let script = bridge(&origin(), &["microphone", "camera", "screen"]);
         assert!(script.contains(r#"const origin = "https://chat.example.com";"#));
-        assert!(script.contains(r#"const media = ["microphone","camera"];"#));
+        assert!(script.contains(r#"const media = ["microphone","camera","screen"];"#));
         assert!(bridge(&origin(), &[]).contains("const media = [];"));
         assert!(!script.contains("__NACHO_ORIGIN__;") && !script.contains("__NACHO_MEDIA__;"));
     }
@@ -1234,15 +1238,23 @@ mod tests {
     }
 
     #[test]
-    fn only_the_page_of_the_installation_in_the_main_window_opens_devices() {
+    fn only_the_page_of_the_installation_in_the_main_window_opens_devices_and_screen() {
         let page = Url::parse("https://chat.example.com/s/acme/c/1").unwrap();
         let mut shell = shell_with_main();
-        // A page that skips the question.
-        assert!(!shell.may_open_media("main-1", &page));
+        // What a window may open of microphone, camera and screen, where the app offers the screen.
+        let opens = |shell: &Shell, label: &str, page: &Url| {
+            [PermissionKind::Microphone, PermissionKind::Camera, PermissionKind::DisplayCapture]
+                .map(|kind| shell.may_open(kind, label, page, true))
+        };
+        const NOTHING: [bool; 3] = [false; 3];
+        // A page that skips the question gets no device. For the screen there is none: the system's choice asks.
+        assert_eq!(opens(&shell, "main-1", &page), [false, false, true]);
         shell.settings.allow_media(&origin());
-        assert!(shell.may_open_media("main-1", &page));
+        assert_eq!(opens(&shell, "main-1", &page), [true; 3]);
+        // The person's yes is for the devices alone: without a system that offers the screen, it stays closed.
+        assert!(!shell.may_open(PermissionKind::DisplayCapture, "main-1", &page, false));
         for label in ["viewer-2", START, "main-2", ""] {
-            assert!(!shell.may_open_media(label, &page), "{label}");
+            assert_eq!(opens(&shell, label, &page), NOTHING, "{label}");
         }
         for address in [
             "https://files.example.com/nacho-files/abc",
@@ -1251,13 +1263,13 @@ mod tests {
             "https://chat.example.com.evil.example/",
             "about:blank",
         ] {
-            assert!(!shell.may_open_media("main-1", &Url::parse(address).unwrap()), "{address}");
+            assert_eq!(opens(&shell, "main-1", &Url::parse(address).unwrap()), NOTHING, "{address}");
         }
         // The installation removed, then the window closed for good.
         shell.settings.forget(&origin());
-        assert!(!shell.may_open_media("main-1", &page));
+        assert_eq!(opens(&shell, "main-1", &page), [false, false, true]);
         shell.main = None;
-        assert!(!shell.may_open_media("main-1", &page));
+        assert_eq!(opens(&shell, "main-1", &page), NOTHING);
     }
 
     fn requested(shell: &mut Shell) -> (Media, tauri::async_runtime::Receiver<bool>) {

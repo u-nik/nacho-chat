@@ -301,7 +301,7 @@ test("the desktop app rings, joins with microphone and camera, and leaves when i
   guard,
 }) => {
   const { space, bensPage } = await spaceWithTwo(page, newSession);
-  const bensId = await ownMemberId(bensPage, space);
+  const [annasId, bensId] = [await ownMemberId(page, space), await ownMemberId(bensPage, space)];
   const direct = await openDirect(page, space, [bensId]);
   await watchDevices(bensPage);
   await inDesktopApp(bensPage, { media: "wait" });
@@ -327,9 +327,10 @@ test("the desktop app rings, joins with microphone and camera, and leaves when i
   await expect(tileOf(page, bensId)).toHaveAttribute("data-microphone", "true", MEDIA);
   await bensPage.getByTestId("call-camera").click();
   await expect(tileOf(page, bensId)).toHaveAttribute("data-camera", "true", MEDIA);
-  // The screen stays with the browser.
-  await expect(page.getByTestId("call-screen")).toBeVisible();
+  // This app names no screen, as one from before #372: Ben can watch Anna's and not show his own.
   await expect(bensPage.getByTestId("call-screen")).toHaveCount(0);
+  await page.getByTestId("call-screen").click();
+  await expect(screenOf(bensPage, annasId)).toBeVisible(MEDIA);
 
   // The page of a closed window goes on: it lets go of the devices and leaves the call.
   allowAbruptLeave(guard);

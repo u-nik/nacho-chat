@@ -19,7 +19,7 @@ You join with the microphone on and the camera off. In a direct message, the oth
 To show something without calling anybody:
 
 1. Open the conversation and click **Share the screen**, beside the phone in its header.
-2. Choose a window, a tab or the whole screen in the browser. If you cancel, nothing has started.
+2. Choose a window, a tab or the whole screen in the browser; in the desktop app, macOS asks you for a window or a screen. If you cancel, nothing has started.
 
 Nothing rings for the others. They see “Screen sharing” above the history and an entry in it, and one click on **Watch** shows them your screen. They come without microphone and camera.
 
@@ -62,7 +62,7 @@ The call ends for everybody when the last person has left. The history then says
 
 - No sound: choose **Turn on sound** if the button is shown; some browsers wait for a click.
 - Microphone or camera is missing: allow both for the address of Nacho in the settings of the browser, then choose the right device under **Choose devices**. In the desktop app, allow both for Nacho in the privacy settings of the system.
-- The sound of a shared screen is missing: only some browsers can share the sound of the whole computer without the voices of the call. In the others, share a tab and switch on its sound when the browser asks what to share.
+- The sound of a shared screen is missing: only some browsers can share the sound of the whole computer without the voices of the call. In the others, share a tab and switch on its sound when the browser asks what to share. The desktop app shares no sound.
 - No phone button: your installation does not offer calls, you use the desktop app on Windows or Linux or an [old version](../start/apps.md#updates) of it on macOS, the channel is archived or [shared with another space](../channels/shared-channels.md), [only certain people may post](../channels/manage.md#let-only-certain-people-post) there and nobody has started a call yet, or it is your [chat with yourself](../channels/direct-messages.md#your-chat-with-yourself).
 
 ## Limits
@@ -70,4 +70,4 @@ The call ends for everybody when the last person has left. The history then says
 - One call per conversation at a time.
 - Up to 50 people in a call; an installation can set a different number.
 - Two shared screens in a call at a time.
-- The desktop app offers calls on macOS, where you can watch shared screens but not share your own. On Windows and Linux, use the browser.
+- The desktop app offers calls on macOS, and [sharing your screen](../start/apps.md#share-your-screen-on-macos) from macOS 15 on. On Windows and Linux, use the browser.

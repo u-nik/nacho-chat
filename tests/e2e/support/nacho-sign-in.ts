@@ -37,8 +37,15 @@ export async function submitRegistration(
   }
   // The captcha computes in the browser as soon as the page has loaded; the button waits for its solution.
   await expect(page.getByTestId("register-submit")).toBeEnabled({ timeout: 30_000 });
-  await page.getByTestId("register-submit").click();
-  await expect(page.getByTestId("check-email")).toBeVisible();
+  // The page then asks for the captcha of "send again". A test that leaves in the middle of that makes WebKit report an
+  // error of the page.
+  const next = page.waitForResponse((response) => new URL(response.url()).pathname === "/auth/captcha");
+  const sent = async () => {
+    await page.getByTestId("register-submit").click();
+    await expect(page.getByTestId("check-email")).toBeVisible();
+  };
+  const [answer] = await Promise.all([next, sent()]);
+  await answer.finished();
 }
 
 /** The registration the page is on, through the link and the password, as `register` goes. */

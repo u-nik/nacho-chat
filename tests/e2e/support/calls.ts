@@ -141,14 +141,15 @@ interface PickerWindow {
   nachoE2ePicker: {
     held: boolean;
     asked: number;
-    answer: ((choice: "screen" | "cancel") => void) | null;
+    answer: ((choice: "screen" | "cancel" | "withdrawn") => void) | null;
     chosen: MediaStream | null;
   };
 }
 
 /**
  * From its next load on, the page gets a drawn screen that says whose it is instead of the machine's, on request with a
- * tone as the sound of the screen. Without `hold`, the choice is made at once.
+ * tone as the sound of the screen. Without `hold`, the choice is made at once. As in WebKit, a choice that is still open
+ * is withdrawn once the page asks again.
  */
 export async function fakePicker(page: Page, label: string, { sound = false } = {}): Promise<Picker> {
   await page.addInitScript(
@@ -191,10 +192,14 @@ export async function fakePicker(page: Page, label: string, { sound = false } = 
       };
       navigator.mediaDevices.getDisplayMedia = async () => {
         picker.asked += 1;
+        picker.answer?.("withdrawn");
         if (picker.held) {
-          const choice = await new Promise<"screen" | "cancel">((resolve) => {
+          const choice = await new Promise<"screen" | "cancel" | "withdrawn">((resolve) => {
             picker.answer = resolve;
           });
+          if (choice === "withdrawn") {
+            throw new DOMException("The operation was aborted.", "AbortError");
+          }
           if (choice === "cancel") {
             throw new DOMException("Permission denied", "NotAllowedError");
           }
